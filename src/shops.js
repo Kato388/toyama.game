@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 
 // Local coordinates are metres from the front door, looking into each shop.
-const properties = [
-  { x: -68, width: 26.7, h: 4.35, floors: 5, name: '立山珈琲', sub: 'TATEYAMA COFFEE', ink: '#f4dcab', bg: '#16413b', frame: 0x25372d, wall: 0xdcb993 },
-  { x: -42, width: 23.65, h: 4.35, floors: 7, name: 'まちなか書店', sub: 'MACHINAKA BOOKS', ink: '#fff6df', bg: '#b83726', frame: 0x5a4540, wall: 0xe6d7b9 },
-  { x: 15, width: 29.55, h: 6.35, floors: 9, name: 'ホテル水鏡', sub: 'HOTEL MIZUKAGAMI', ink: '#f2d698', bg: '#1d343d', frame: 0x3b3a36, wall: 0xc9bca2 }
+export const shopFront=124
+export const properties = [
+  { x: -61, width: 26.7, h: 4.35, floors: 5, name: '立山珈琲', sub: 'TATEYAMA COFFEE', ink: '#f4dcab', bg: '#16413b', frame: 0x25372d, wall: 0xdcb993 },
+  { x: -35.5, width: 23.65, h: 4.35, floors: 7, name: 'まちなか書店', sub: 'MACHINAKA BOOKS', ink: '#fff6df', bg: '#b83726', frame: 0x5a4540, wall: 0xe6d7b9 },
+  { x: 16, width: 29.55, h: 6.35, floors: 9, name: 'ホテル水鏡', sub: 'HOTEL MIZUKAGAMI', ink: '#f2d698', bg: '#1d343d', frame: 0x3b3a36, wall: 0xc9bca2 }
 ]
 
 function surface(width, height, draw, transparent = false) {
@@ -319,20 +320,20 @@ export function buildShops(w) {
     const lampPoints=[]
     const shapes=new Map()
     function box(x,y,z,a,b,d,color,cast=false) {
-      w.box(origin-x,y,82+z,a,b,d,color,0,cast)
+      w.box(origin-x,y,shopFront+z,a,b,d,color,0,cast)
     }
     function solid(x,z,a,d,shade=true) {
-      w.solid(origin-x,82+z,a,d)
-      if(shade) w.shade(origin-x,82+z,a+.6,d+.6,.6)
+      w.solid(origin-x,shopFront+z,a,d)
+      if(shade) w.shade(origin-x,shopFront+z,a+.6,d+.6,.6)
     }
     function text(value,x,y,z,a,b,bg,fg='#ffefc7') {
-      w.label(value,origin-x,y,82+z,a,b,{bg,fg,rotationY:Math.PI,lit:true})
+      w.label(value,origin-x,y,shopFront+z,a,b,{bg,fg,rotationY:Math.PI,lit:true})
     }
     // Decorative curved forms share a handful of instanced meshes per building.
     function shape(type,x,y,z,a,b,d,color,rx=0,ry=0,rz=0) {
       if(!shapes.has(type)) shapes.set(type,[])
       const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz,'YXZ'))
-      const m=new THREE.Matrix4().compose(new THREE.Vector3(origin-x,y,82+z),q,new THREE.Vector3(a,b,d))
+      const m=new THREE.Matrix4().compose(new THREE.Vector3(origin-x,y,shopFront+z),q,new THREE.Vector3(a,b,d))
       shapes.get(type).push([m,color])
     }
     function round(x,y,z,r,b,color) {

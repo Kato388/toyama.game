@@ -1,4 +1,4 @@
-// City blocks use the actual footprint. Small props and the moving tram use AABBs.
+// City blocks use the actual footprint. Props and vehicles use boxes with optional yaw.
 export function collisions() {
   const boxes = [], cells = new Map(), canals = new Map(), bridges = new Map(), size = 24
   const key = (x,z) => 4096 * Math.floor(x / size) + Math.floor(z / size)
@@ -18,7 +18,14 @@ export function collisions() {
   }
   function blocked(x,z,r=.28) {
     for(const b of boxes) {
-      if(Math.abs(x-b.x)<b.width/2+r && Math.abs(z-b.z)<b.depth/2+r) return true
+      let dx=x-b.x,dz=z-b.z
+      if(b.angle) {
+        const c=Math.cos(b.angle),s=Math.sin(b.angle)
+        const localX=dx*c-dz*s
+        dz=dx*s+dz*c
+        dx=localX
+      }
+      if(Math.abs(dx)<b.width/2+r && Math.abs(dz)<b.depth/2+r) return true
     }
     return hit(cells,x,z,r) || (hit(canals,x,z,r) && !hit(bridges,x,z,0))
   }
@@ -57,4 +64,13 @@ export function collisions() {
     }
   }
   return {solid,obstacle,blocked,walk,waterways}
+}
+
+// Separate from street-level collisions, one walkable ring 70 m up.
+const deck=collisions()
+deck.solid(313,517,5.56,5.56)
+export function walkDeck(pos,dx,dz) {
+  const x=Math.max(307.55,Math.min(318.45,pos.x+dx))
+  const z=Math.max(511.55,Math.min(522.45,pos.z+dz))
+  deck.walk(pos,x-pos.x,z-pos.z,Infinity)
 }

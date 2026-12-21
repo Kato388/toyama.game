@@ -18,9 +18,20 @@ export function buildMountains(w) {
   const material = new T.MeshBasicMaterial({
     map, fog: false, depthWrite: false, alphaTest: .45, toneMapped: false
   })
+  // Let the last band of foothills fade into the same haze as the
+  // distant buildings, including when the player is above the rooftops.
+  const haze = {value:new T.Color()}
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.haze=haze
+    shader.fragmentShader='uniform vec3 haze;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>',`
+      outgoingLight = mix(haze, outgoingLight, smoothstep(.006, .19, vMapUv.y));
+      #include <opaque_fragment>`)
+  }
   const mountains = new T.Mesh(geometry, material)
   mountains.frustumCulled = false
   mountains.onBeforeRender = (renderer, scene, camera) => {
+    haze.value.copy(scene.fog.color)
     mountains.position.copy(camera.position)
     mountains.updateMatrixWorld()
   }

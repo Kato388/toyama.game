@@ -1,12 +1,15 @@
+import {walkDeck} from './collision.js'
+import {shopFront} from './shops.js'
+import {bindPointer} from './pointer.js'
 import {extent} from './city.js'
 import {places, navigation, area} from './navigation.js'
 import {soundscape} from './sound.js'
 
 const $=s=>document.querySelector(s)
 export function controls(w,player,map,setLight,capture) {
-  const keys=new Set(), view=$('#view'), stick=$('#stick'), knob=stick.firstElementChild
+  const keys=new Set(), view=$('#view'), stick=$('#stick')
   const sound=soundscape()
-  let joystick=null, drag=null, strafe=0, forward=0, timer
+  let timer
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   function toast(message) {
     clearTimeout(timer)
@@ -14,61 +17,24 @@ export function controls(w,player,map,setLight,capture) {
     $('#toast').classList.add('on')
     timer=setTimeout(()=>$('#toast').classList.remove('on'),1900)
   }
-  function resetInput() {
-    keys.clear()
-    forward=strafe=0
-    joystick=drag=null
-    knob.style.transform=''
-  }
+  const pointer=bindPointer({view,stick,button:$('#lock'),look,clearKeys:()=>keys.clear(),
+    toast,paused:()=>$('#map').open})
+  const resetInput=pointer.reset
   function travel(index) {
-    const [name,,x,z,yaw,pitch]=places[index]
+    const [name,,x,z,yaw,pitch,deck=false]=places[index]
     resetInput()
-    Object.assign(player,{x,z,yaw,pitch})
-    if(index===0 && innerWidth<innerHeight)player.yaw=-.06
-    toast(name)
+    Object.assign(player,{x,z,yaw,pitch,deck})
+    if(index===0 && innerWidth<innerHeight)player.yaw=-.34
+    toast(deck?'展望塔からはマップで地上に戻れます':name)
   }
-  const nav=navigation(map,player,travel)
+  const nav=navigation(map,player,travel,resetInput)
   function toggleMap(){
-    resetInput()
+    timeMenu(false)
     nav.toggle()
   }
   function look(dx,dy) {
     player.yaw-=dx
     player.pitch=Math.max(-1.38,Math.min(1.38,player.pitch-dy))
-  }
-  view.onpointerdown=e=>{
-    if(e.button!==0 || drag)return
-    view.setPointerCapture(e.pointerId)
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY}
-    document.activeElement?.blur()
-  }
-  view.onpointermove=e=>{
-    if(e.pointerId!==drag?.id)return
-    const sensitivity=(e.pointerType==='touch'?2.2:1.75)/innerHeight
-    look((e.clientX-drag.x)*sensitivity,(e.clientY-drag.y)*sensitivity)
-    drag.x=e.clientX
-    drag.y=e.clientY
-  }
-  view.onlostpointercapture=()=>{drag=null}
-  stick.onpointerdown=e=>{
-    if(joystick!==null)return
-    joystick=e.pointerId
-    stick.setPointerCapture(joystick)
-    stick.onpointermove(e)
-  }
-  stick.onpointermove=e=>{
-    if(e.pointerId!==joystick)return
-    const bounds=stick.getBoundingClientRect(),r=bounds.width/2
-    const x=(e.clientX-bounds.left-r)/(.76*r),z=(e.clientY-bounds.top-r)/(.76*r)
-    const d=Math.max(1,Math.hypot(x,z))
-    strafe=x/d
-    forward=-z/d
-    knob.style.transform='translate('+strafe*32+'px,'+(-forward*32)+'px)'
-  }
-  stick.onlostpointercapture=()=>{
-    joystick=null
-    strafe=forward=0
-    knob.style.transform=''
   }
   const clock=$('#clock'),times=$('#times')
   function timeMenu(visible) {
@@ -117,28 +83,31 @@ export function controls(w,player,map,setLight,capture) {
     if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing)return
     if(e.code==='KeyM'&&!e.repeat){toggleMap();return}
     if(nav.dialog.open)return
-    if(e.code==='Escape'){timeMenu(false);document.body.classList.remove('clean')}
+    if(e.code==='Escape'){resetInput();timeMenu(false);document.body.classList.remove('clean');return}
+    if(e.code==='KeyL'&&!e.repeat){timeMenu(false);pointer.toggle();return}
     if(e.code==='KeyH'&&!e.repeat)document.body.classList.toggle('clean')
     if(e.code==='KeyR'&&!e.repeat)travel(0)
     if(e.code.startsWith('Arrow'))e.preventDefault()
-    keys.add(e.code)
+    if(/^(Key[WASDQE]|Shift(Left|Right)|Arrow(Left|Right|Up|Down))$/.test(e.code))keys.add(e.code)
   })
   addEventListener('keyup',e=>keys.delete(e.code))
-  addEventListener('blur',resetInput)
-  document.addEventListener('visibilitychange',resetInput)
   nav.dialog.addEventListener('close',resetInput)
 
   const pressed=key=>Number(keys.has(key))
   let pace=0,bob=0,edge=false
-  function move(dt,elapsed,tramZ) {
+  function move(dt,elapsed,tramZ,tramX) {
     const p=player
     look((pressed('ArrowRight')-pressed('ArrowLeft'))*dt*1.8,(pressed('KeyQ')-pressed('KeyE'))*dt*1.4)
-    let x=strafe+pressed('KeyD')-pressed('KeyA')
-    let z=forward+pressed('KeyW')+pressed('ArrowUp')-pressed('KeyS')-pressed('ArrowDown')
-    const running=keys.has('ShiftLeft')||keys.has('ShiftRight')||(joystick!==null&&Math.hypot(x,z)>.96)
+    let x=pointer.axis.x+pressed('KeyD')-pressed('KeyA')
+    let z=pointer.axis.z+pressed('KeyW')+pressed('ArrowUp')-pressed('KeyS')-pressed('ArrowDown')
+    const running=keys.has('ShiftLeft')||keys.has('ShiftRight')||(Math.hypot(pointer.axis.x,pointer.axis.z)>.96)
     const step=dt*(running?6.9:2.8)/Math.max(1,Math.hypot(x,z))
     const oldX=p.x,oldZ=p.z,C=Math.cos(p.yaw),S=Math.sin(p.yaw)
-    if(x||z)w.walk(p,(x*C-z*S)*step,(-x*S-z*C)*step,extent)
+    if(x||z) {
+      const dx=(x*C-z*S)*step,dz=(-x*S-z*C)*step
+      if(p.deck)walkDeck(p,dx,dz)
+      else w.walk(p,dx,dz,extent)
+    }
     const distance=Math.hypot(p.x-oldX,p.z-oldZ)
     const limit=Math.max(Math.abs(p.x),Math.abs(p.z))>=extent-1
     if(limit&&!edge)toast('散策エリアの端です')
@@ -146,10 +115,10 @@ export function controls(w,player,map,setLight,capture) {
     pace+=distance*(running?5:7.8)
     bob+=((distance>.0001?Math.sin(pace)*.028:0)-bob)*Math.min(1,dt*18)
     nav.update()
-    const place=area(p.x,p.z)
-    const inside=place===1||(place>=4&&place<=6&&p.z>82)
-    sound.update(p,elapsed,distance,inside,tramZ)
+    const place=area(p.x,p.z,p.deck)
+    const inside=p.deck||place===1||(place===7&&p.x<-52)||(Math.hypot(p.x+358.2,p.z+793.8)<6)||(place>=4&&place<=6&&p.z>shopFront)
+    sound.update(p,elapsed,distance,inside,tramZ,tramX)
     return reduced?0:bob
   }
-  return {move,toast,paused:()=>nav.dialog.open,active:()=>keys.size||drag||joystick!==null}
+  return {move,toast,paused:()=>nav.dialog.open,active:()=>keys.size||pointer.active()}
 }

@@ -333,7 +333,7 @@ export function buildStation(w) {
     }
 
     // Recessed ground-level shops and tiled service piers.
-    const rows = [[-49,54,6],[43.5,65,7]]
+    const rows = [[-55,42,6],[43.5,65,7]]
     for (const [center,width,count] of rows) {
       const bay = width/count
       const names = dir===1 ? ['駅弁','とやま銘菓','おみやげ処','きときと市場','TOYAMA  MARCHE','とやマルシェ','Clarté','珈琲とパン','白えび亭','富山湾鮨','菓子舗','TRAVEL','駅レンタカー']
@@ -360,11 +360,24 @@ export function buildStation(w) {
   }
 
   // Concourse plan. The eastern side has a recessed paid-area vestibule.
-  solid(-49,-29,54,54.4,6.45,0x404951)
+  solid(-55,-29,42,54.4,6.45,0x404951)
   solid(50,-29,52,54.4,6.45,0x675548)
   solid(17.5,-7.9,13,12.2,6.45,wood)
   solid(17.5,-41.1,13,30.2,6.45,wood)
   panel(.25,.0175,-29,21.5,58,floor,0,true)
+  panel(-16.75,.0175,-29,12.5,58,floor,0,true)
+  b(-16.75,6.35,-29,12.5,.13,58,0x55463e)
+  for(let i=0;i<30;i++) b(-22.4+i*.4,6.23,-29,.087,.13,57.8,0x977453,0,false)
+  for(const z of [-5,-16,-27,-38,-49]) {
+    for(const x of [-20,-16,-12]) b(x,6.06,z,.16,.085,8,lamp,0,false)
+    for(const x of [-21.8,-11.1]) {
+      solid(x,z,.58,.63,6.39,frame)
+      b(x,1.45,z,.6,.19,.66,0x318588)
+      b(x,.18,z,.63,.36,.68,iron)
+    }
+    b(-16.4,5.3,z,9.9,.64,.22,iron)
+    for(const s of [1,-1]) sign(s===1?'← 市内電車   Tram':'新幹線   JR  →',-16.4,5.3,z+.12*s,5,.56,{rotationY:s>0?0:Math.PI,bg:'#186271'})
+  }
   panel(17.5,.0175,-20,13,12,floor,0,true)
   b(.25,6.35,-29,21.5,.13,58,0x55463e)
   b(17.5,6.35,-20,13,.13,12,0x4e5150)
@@ -393,7 +406,7 @@ export function buildStation(w) {
     for(const d of [-.12,-.04,.04,.12]) b(x+(across?0:d),.031,z+(across?d:0),across?length:.027,.005,across?.027:length,0xffca52,0,false)
   }
   paving(0,-29,58)
-  for(const [x,z,length] of [[4.76,-20,9.16],[-5.36,-31,10.36],[4.65,-9,8.94]]) {
+  for(const [x,z,length] of [[4.76,-20,9.16],[-11.6,-31,22.84],[4.65,-9,8.94]]) {
     paving(x,z,length,true)
     b(0,.035,z,.59,.006,.59,gold,0,false)
     for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++) b(i*.11,.04,z+j*.11,.049,.006,.049,0xffcc58,0,false)
@@ -497,7 +510,7 @@ export function buildStation(w) {
     w.shade(depth(.11),z,.93,width,.4)
   }
   const shops = ['富山みやげ','白えび亭','甘味処','ますの寿し','北陸銘菓','とやま市場']
-  shops.forEach((name,i) => retail(-22,-51.5+9*i,9,name,1))
+  shops.forEach((name,i) => retail(-34,-51.5+9*i,9,name,1))
   ;['観光案内所   Information','駅弁   Bento','富山の銘菓','越中料理'].forEach(
     (name,i) => retail(11,-52.4+7.4*i,7.4,name,-1)
   )

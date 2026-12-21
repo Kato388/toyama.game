@@ -1,9 +1,15 @@
 import * as T from 'three'
 import {canvasMap, drawing, random} from './world.js'
 
+import {properties,shopFront} from './shops.js'
+import {landmarkNames} from './landmarks.js'
+import {civicNames} from './civic.js'
+import {prepareKansui} from './kansui.js'
+import estimates from './heights.json' with {type:'json'}
+
 const rect=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]]
 export const plazaBlocks=[
-  rect(-76,-58,152,58),rect(-81.35,82,26.7,22),rect(-53.8,82,23.65,22),rect(.2,82,29.6,22)
+  rect(-76,-58,152,58),...properties.map(({x,width})=>rect(x-width/2,shopFront,width,22))
 ]
 export const extent=1030
 
@@ -13,37 +19,41 @@ function range(p) {
   return {x:(x1+x0)/2,z:(z1+z0)/2,width:x1-x0,depth:z1-z0,x0,x1,z0,z1}
 }
 
-export function arrange(data) {
-  const buildings=data.buildings.filter(({p,n})=>{
-    const {x0,x1,z0,z1,x,z}=range(p)
-    if(z1>-59 && z0<85 && x1>-84 && x0<84) return false
-    if(n==='マルート' || (x>=-162 && x<=-85 && z>10 && z<85))return false
-    if(x0 < -10.6 && x1 > -20.4 && z0<450 && z1>-320) return false
-    if(Math.abs(x-302)<23 && Math.abs(z-911)<23)return false
-    return true
-  })
-  buildings.push({p:rect(-157,12,70,65),n:'マルート',h:42})
-  // Replace station loop roads with a pedestrian square and adapt the
-  // east-west approach to the three modeled shop entrances.
-  const roads=[]
-  for(const road of data.roads) {
-    let last=null
-    for(let i=1;i<road.p.length;i++) {
-      const a=road.p[i-1],b=road.p[i],x=(a[0]+b[0])*.5,z=(a[1]+b[1])*.5
-      if(Math.abs(x)<128 && z>-89 && z<113) {last=null;continue}
-      if(!last) {last={...road,p:[a]};roads.push(last)}
-      last.p.push(b)
-    }
+// The estimates are indexed against the source geometry before any filtering.
+// Do not apply them to a different extract, even one with the same row count.
+export function heightLookup(buildings) {
+  let checksum=2166136261
+  for(const {p} of buildings)for(const [x,z] of p) {
+    checksum=Math.imul(checksum ^ Math.round(x*10),16777619)
+    checksum=Math.imul(checksum ^ Math.round(z*10),16777619)
   }
-  roads.push({w:10,p:[[-180,102],[-150,102],[-90,72],[90,72],[150,102],[180,102]]},
-    {w:17,p:[[-15.5,77],[-15.5,448]]},{w:17,p:[[-15.5,-98],[-15.5,-320]]},
-    {w:6,p:[[69,72],[69,115],[79,141]]})
-  // Water is treated as an obstacle except along road bridges.
-  return {roads,buildings,water:data.water}
+  return (checksum>>>0)===estimates.checksum && estimates.heights.length===buildings.length
+    ? estimates.heights : []
+}
+
+export function arrange(data) {
+  const heights=heightLookup(data.buildings)
+  // Keep OSM outlines for the map and for the custom landmark meshes. The
+  // concourse and castle replace the original closed building polygons.
+  const buildings=[]
+  for(const [i,b] of data.buildings.entries()) {
+    const {x,z,x0,x1,z0,z1}=range(b.p)
+    if(x0<-75 && x1>75 && z0<-55 && Math.abs(z1)<2)continue
+    if(Math.abs(x-302)<23 && Math.abs(z-911)<23)continue
+    buildings.push(b.h||!heights[i] ? b : {...b,h:heights[i]})
+  }
+  // A service way's nominal one-car width doesn't include boarding space.
+  // Use a wider ribbon, keeping every source centreline vertex.
+  const roads=data.roads.map(r=>r.w===3.5 && r.p.some(([x,z])=>
+    (x>10 && x<73 && z>20 && z<95)||(x>9 && x<49 && z<-94 && z>-169))
+    ? {...r,w:7.4} : r)
+  const map={roads,buildings,water:[...data.water]}
+  prepareKansui(map)
+  return map
 }
 
 function verticals() {
-  const ctx=drawing(2048,1024), rng=random(830)
+  const ctx=drawing(2048,2048), rng=random(830)
   const styles=[
     ['#d2c9b8','#253445',.43],['#788289','#18283a',.85],
     ['#b69a87','#33414c',.5],['#b9b8b4','#2b3a43',.62],
@@ -89,6 +99,81 @@ function verticals() {
       }
     }
   }
+  // Storefronts and residential entrances share the same atlas as the
+  // windows. Keep door frames aligned with the ends of each wall.
+  for(let j=0;j<4;j++)for(let i=0;i<16;i++) {
+    const x=i*128,y=1024+j*128,house=j>=2
+    const rect=(a,b,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x+a,y+b,w,h)}
+    rect(0,0,128,128,['#675d51','#565c5e','#9d988c','#c6c1af'][j])
+    if(house) {
+      for(let k=1;k<126;k+=5)rect(0,k,128,1,'#3a292021')
+      rect(0,114,128,14,'#676059')
+      const door=i%3===0
+      rect(12,30,104,door?88:63,'#333236')
+      if(door) {
+        rect(16,34,96,82,'#5b4237')
+        for(let k=19;k<=111;k+=6)rect(k,35,1,79,'#312321')
+        rect(66,34,3,82,'#2b2828')
+        rect(58,75,2,20,'#d4c6ac')
+      } else {
+        rect(15,33,98,57,'#506371')
+        for(let k=0;k<2;k++)rect(15+49*k,33,15+rng()*28,57,'#adada6')
+        rect(63,32,3,60,'#1c2224')
+        rect(10,93,108,4,'#66625c')
+      }
+      rect(8,25,112,6,'#343133')
+      rect(10,31,109,6,'#1e19152f')
+      continue
+    }
+    rect(3,23,122,100,'#203240')
+    const pane=ctx.createLinearGradient(0,y+24,0,y+122)
+    pane.addColorStop(0,'#304353')
+    pane.addColorStop(.43,'#859598')
+    pane.addColorStop(1,'#26303a')
+    rect(6,26,116,94,pane)
+    if(i%3!==0) {
+      for(let a=11;a<117;a+=29)rect(a,29,21,3,'#ffefbe')
+      for(let row=0;row<3;row++){
+        const base=112-row*16
+        for(let k=0;k<18;k++)rect(9+k*6,base-12+rng()*5,5,12,['#97685c','#896d4a','#cab787','#485557'][Math.floor(rng()*4)])
+        rect(7,base,113,3,'#463732')
+        rect(7,base,113,1,'#d2c5a7')
+      }
+    }
+    rect(6,28,115,89,'#31536b4a')
+    rect(9,26,23,93,'#a7dbf21c')
+    for(let a=4;a<126;a+=30)rect(a,25,3,96,'#202833')
+    rect(6,52,116,3,'#202833')
+    rect(5,84,116,2,'#c0ced1')
+    rect(0,21,128,2,'#ffdf9e')
+    if(i%3===0)for(const a of [60,69])rect(a,81,2,13,'#e1ddc7')
+  }
+  // Textured tile or sheet roofs. Large buildings have a flat service roof.
+  for(const [i,paint] of ['#484e58','#7e6055','#535f66','#999c9a'].entries()) {
+    const a=i*512
+    ctx.fillStyle=paint
+    ctx.fillRect(a,1536,512,512)
+    for(let k=0;k<512;k+=i===3?64:16) {
+      ctx.fillStyle='#0c1c2e55'
+      ctx.fillRect(a+k,1536,1,512)
+      ctx.fillRect(a,1536+k,512,i===3?1:2)
+      ctx.fillStyle='#eaf4ff2a'
+      ctx.fillRect(a+k+1,1536,1,512)
+      ctx.fillRect(a,1536+k+2,512,1)
+    }
+    if(i!==3)continue
+    for(let j=0;j<7;j++) {
+      const x=a+53+Math.floor(j/4)*58,y=1594+(j%4)*53
+      ctx.fillStyle='#414950'
+      ctx.fillRect(x+7,y-3,44,44)
+      ctx.fillStyle='#c9c6bd'
+      ctx.fillRect(x,y,45,45)
+      ctx.fillStyle='#3f474b'
+      ctx.beginPath();ctx.arc(x+22,y+22,17,0,2*Math.PI);ctx.fill()
+      ctx.fillStyle='#bcbcb9'
+      for(let k=7;k<39;k+=3)ctx.fillRect(x+k,y+3,1,38)
+    }
+  }
   return canvasMap(ctx,true)
 }
 
@@ -103,6 +188,29 @@ function geometry() {
     const i=pos.length/3
     for(const v of [a,b,c,d])vertex(...v)
     idx.push(i,i+1,i+2,i+2,i+3,i)
+  }
+  function roof(p,y,h,val,slope) {
+    const {x0,z0,width,depth}=range(p)
+    const v=([x,z],h,u,t,b)=>[x,h,z,(slope+.015+.97*u)/4,(.015+.97*t)/4,b*val]
+    if(slope===3) {
+      const i=pos.length/3
+      const tris=T.ShapeUtils.triangulateShape(p.map(([x,z])=>new T.Vector2(x,z)),[])
+      for(const a of p)vertex(...v(a,y,(a[0]-x0)/(width||1),(a[1]-z0)/(depth||1),.94))
+      for(const [a,b,c] of tris)idx.push(i+a,i+c,i+b)
+      return
+    }
+    // Four-sided houses get a pitched roof under their recorded total height.
+    const length=([x,z],[a,b])=>Math.hypot(x-a,z-b)
+    const mid=([x,z],[a,b])=>[(x+a)/2,(z+b)/2]
+    const [a,b,c,d]=length(p[0],p[1])>length(p[1],p[2])?p:[p[1],p[2],p[3],p[0]]
+    const e=mid(a,d),f=mid(b,c)
+    quad(v(a,y,0,0,1),v(e,h,0,.5,1),v(f,h,1,.5,1),v(b,y,1,0,1))
+    quad(v(c,y,1,1,.9),v(f,h,1,.5,.9),v(e,h,0,.5,.9),v(d,y,0,1,.9))
+    for(const [left,right,peak] of [[d,a,e],[b,c,f]]) {
+      const i=pos.length/3
+      vertex(...v(left,y,0,0,.83));vertex(...v(right,y,.7,0,.83));vertex(...v(peak,h,.35,.2,.83))
+      idx.push(i,i+1,i+2)
+    }
   }
   function top(p,y,light=1) {
     const i=pos.length/3
@@ -123,7 +231,7 @@ function geometry() {
     w.add(mesh)
     return mesh
   }
-  return {quad,top,build}
+  return {quad,top,roof,build}
 }
 
 // Use one UV strip for each floor, wrapping horizontally on long walls.
@@ -132,32 +240,39 @@ export function cityBuildings(w,map) {
   const rnd=random(819),chunks=new Map()
   const material=new T.MeshLambertMaterial({map:verticals(),vertexColors:true,side:T.DoubleSide})
   for(const {p,h,n} of map.buildings) {
+    if(landmarkNames.has(n)||civicNames.has(n))continue
     const {x,z,width,depth}=range(p)
     const id=Math.floor(x/175)+100*Math.floor(z/175)
     if(!chunks.has(id))chunks.set(id,geometry())
     const g=chunks.get(id)
     const big=width*depth>380
-    const height=h||({'マリエ とやま':31,'エスタ':35,'富山市役所':65}[n])||
+    const total=h||
       (big ? (2+Math.floor(rnd()*(Math.hypot(x,z)<450 ? 8:4)))*3.55 : 5.8+rnd()*4.4)
-    const floors=Math.max(1,Math.round(height/3.58))
-    const style=n==='マルート'?4:Math.floor(rnd()*8)
-    const val=.79+rnd()*.31, u=rnd()
+    const slope=p.length===4 && total<10 && width>4 && depth>4 && !big ?
+      Math.floor(rnd()*3) : 3
+    const height=slope===3?total:total-Math.min(1.9,total*.22,.19*Math.min(
+      Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]),Math.hypot(p[2][0]-p[1][0],p[2][1]-p[1][1])))
+    const floors=Math.max(1,Math.round(height/3.42))
+    const style=Math.floor(rnd()*8)
+    const val=.79+rnd()*.31, u=Math.floor(rnd()*16)/16
     w.obstacle(p)
-    g.top(p,height,.82)
+    g.roof(p,height,total,val,slope)
     for(let i=0;i<p.length;i++) {
       const [ax,az]=p[i],[bx,bz]=p[(i+1)%p.length]
       const len=Math.hypot(ax-bx,az-bz)
       const u1=u+Math.max(1,Math.round(len/3.5))/16
       for(let f=0;f<floors;f++) {
         const y0=f*height/floors,y1=(f+1)*height/floors
-        const v0=1-(style+.996)/8,v1=1-(style+.004)/8,L=f===0?.46*val:val
+        const row=f===0 ? 8+(big||n||height>12?0:2)+style%2:style
+        const v0=1-(row+.994)/16,v1=1-(row+.006)/16,L=f===0?.51*val:val
         g.quad([ax,y0,az,u,v0,L],[ax,y1,az,u,v1,val],[bx,y1,bz,u1,v1,val],[bx,y0,bz,u1,v0,L])
       }
     }
-    if(Math.abs(x)<230 && Math.abs(z)<230 && big) {
+    const central=Math.abs(x)<230 && Math.abs(z)<230
+    if(big && (central || (height>18 && width<62 && depth<62))) {
       w.box(x,height+1.1,z,width*.3,2.2,depth*.39,0x8e9293)
       w.box(x,height+2.22,z,width*.31,.15,depth*.4,0x747a7a)
-      if(n) {
+      if(n&&central) {
         const face=z<0?1:-1
         const widthSign=Math.min(width*.86,Math.max(7,n.length*1.5))
         w.box(x,height+2,z+face*depth*.17,widthSign,2.8,.24,0x273846)
@@ -167,10 +282,10 @@ export function cityBuildings(w,map) {
   }
   const blocks=[...chunks.values()].map(g=>g.build(w,material,true))
   for (const mesh of blocks) mesh.geometry.computeBoundingSphere()
-  return (x,z)=>{
+  return (x,z,radius=470)=>{
     for(const mesh of blocks) {
       const s=mesh.geometry.boundingSphere
-      mesh.visible = (s.center.x-x)**2+(s.center.z-z)**2 < (470+s.radius)**2
+      mesh.visible = (s.center.x-x)**2+(s.center.z-z)**2 < (radius+s.radius)**2
     }
   }
 }

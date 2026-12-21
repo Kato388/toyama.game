@@ -21,7 +21,7 @@ const css=read('dist/'+sheet[1]).replace('../outfit.ttf',font).replace('../arriv
 const js=read('dist/'+script[1]).replaceAll(/<\/script/gi,'<\\/script')
 const safeJSON=value=>JSON.stringify(value).replaceAll('<','\\u003c')
 const assets=safeJSON({textures,map:JSON.parse(read('dist/toyama.json'))})
-const notices=['DATA.md','public/OFL.txt','node_modules/three/LICENSE'].map(read)
+const notices=['DATA.md',...readdirSync('docs').filter(n=>n.endsWith('.md')).map(n=>'docs/'+n),'public/OFL.txt','node_modules/three/LICENSE'].map(read)
 html=html.replace(script[0],'').replace(sheet[0],()=>'<style>'+css+'</style>').replaceAll('./mount.svg',mark)
 html=html.replace('</body>',()=>[
   '<script id="notices" type="application/json">'+safeJSON(notices)+'</script>',

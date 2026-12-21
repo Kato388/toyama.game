@@ -4,6 +4,13 @@ export function daylight(renderer,scene,sky,lightMountains,low,glow) {
   scene.fog=new T.FogExp2(0xc4d5de,.0048)
   sky.mapping=T.UVMapping
   const dome=new T.Mesh(new T.SphereGeometry(1660,64,32),new T.MeshBasicMaterial({map:sky,side:T.BackSide,fog:false,depthWrite:false}))
+  dome.material.onBeforeCompile=shader=>{
+    shader.uniforms.haze={value:scene.fog.color}
+    shader.fragmentShader='uniform vec3 haze;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>',`
+      outgoingLight=mix(haze,outgoingLight,smoothstep(.498,.537,vMapUv.y));
+      #include <opaque_fragment>`)
+  }
   dome.rotation.y=2.9
   dome.renderOrder=-999
   scene.add(dome)
@@ -55,10 +62,11 @@ export function daylight(renderer,scene,sky,lightMountains,low,glow) {
     renderer.shadowMap.needsUpdate=true
   }
   function update(camera) {
-    const {x,z}=camera.position
+    const {x,y,z}=camera.position
+    const targetY=y>60?55:0
     dome.position.copy(camera.position)
-    if((sun.target.position.x-x)**2+(sun.target.position.z-z)**2>48*48) {
-      sun.target.position.set(x,0,z)
+    if(sun.target.position.y!==targetY || (sun.target.position.x-x)**2+(sun.target.position.z-z)**2>48*48) {
+      sun.target.position.set(x,targetY,z)
       sun.position.copy(sun.target.position).add(offset)
       renderer.shadowMap.needsUpdate=true
     }

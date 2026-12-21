@@ -30,7 +30,10 @@ export function makeWorld(scene) {
   const physics=collisions()
   function instance(geometry,paint,x,y,z,w,h,d,ry=0,cast=true,rx=0) {
     const material=paint?.isMaterial ? paint : standard
-    const k=geometry.id+':'+material.id+':'+cast
+    // Separate the station, waterfront and civic district so the renderer
+    // can discard distant details before submitting their instance buffers.
+    const district=material!==standard ? '' : Math.floor((x+175)/350)+','+Math.floor((z+175)/350)
+    const k=geometry.id+':'+material.id+':'+cast+':'+district
     if(!batches.has(k)) batches.set(k,{geometry,material,cast,items:[]})
     pose.position.set(x,y,z)
     pose.rotation.set(rx,ry,0,'YXZ')
@@ -55,7 +58,7 @@ export function makeWorld(scene) {
   }
   function label(text,x,y,z,width,height,options={}) {
     const ratio=width/height
-    const h=Math.max(18,Math.min(320,Math.round(height*178),Math.floor(1536/ratio)))
+    const h=Math.max(18,Math.min(320,Math.round(height*(options.pixelsPerMeter||178)),Math.floor(1536/ratio)))
     const w=Math.max(10,Math.min(1980,Math.round(ratio*h)))
     labels.push({text,x,y,z,width,height,w,h,options})
   }
@@ -106,7 +109,7 @@ export function makeWorld(scene) {
   }
   function finish() {
     signs()
-    const color=new T.Color()
+    const color=new T.Color(),districts=[]
     for(const {items,material,geometry,cast} of batches.values()) {
       const mesh=new T.InstancedMesh(geometry,material,items.length)
       items.forEach(([m,tint],i)=>{
@@ -115,10 +118,20 @@ export function makeWorld(scene) {
       })
       mesh.castShadow=cast && !material.transparent
       mesh.receiveShadow=!material.transparent
+      if(material===standard) {
+        mesh.computeBoundingSphere()
+        districts.push(mesh)
+      }
       add(mesh)
     }
     batches.clear()
     labels.length=0
+    return (x,z,radius)=>{
+      for(const mesh of districts) {
+        const bound=mesh.boundingSphere
+        mesh.visible=(bound.center.x-x)**2+(bound.center.z-z)**2 < (radius+bound.radius)**2
+      }
+    }
   }
   return {add,box,shade,label,finish,instance,...physics}
 }

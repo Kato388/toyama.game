@@ -92,20 +92,20 @@ export function soundscape() {
     }
   }
 
-  function update({x, z, yaw = 0}, elapsed, distance, indoors, tramZ) {
+  function update({x, z, yaw = 0}, elapsed, distance, indoors, tramZ, tramX) {
     if (!enabled || ctx.state !== 'running' || document.hidden) return
     const dt = elapsed - lastTime
     const moving = dt > 0 && dt < 1
     const now = ctx.currentTime
     const set = (param, target) => param.setTargetAtTime(target, now, .15)
-    const roadZ = 72 + Math.min(30, Math.max(0, Math.abs(x) - 90) * .5)
+    const roadZ = 103.5
     const nearRoad = 1 / (1 + Math.hypot(z - roadZ, Math.max(0, Math.abs(x) - 225)) / 22)
     set(exterior.gain, indoors ? .42 : 1)
     set(outside.frequency, indoors ? 650 : 4200)
     set(street.gain, nearRoad * (.086 + .021 * Math.sin(elapsed * 1.35)))
 
     if (Number.isFinite(tramZ)) {
-      const dx = -13.5 - x, dz = tramZ - z
+      const dx = tramX - x, dz = tramZ - z
       const range = Math.hypot(dx, dz)
       const speed = moving && Number.isFinite(lastZ)
         ? Math.min(1, Math.abs(tramZ - lastZ) / (dt * 8.5)) : 0

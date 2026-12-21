@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import transit from './transit.json' with {type:'json'}
 
 // All detail is baked into four draw calls per car. Even the curved glass and
 // destination signs share their vertex streams across both articulated halves.
@@ -77,9 +78,9 @@ function decals(north, blue = north) {
   ctx.fillRect(0, 0, 1024, 238)
   ctx.fillStyle = north ? '#247ca6' : '#bc291c'
   ctx.fillRect(16, 14, 188, 210)
-  label('6', 16, 14, 188, 210)
-  label(north ? '岩 瀬 浜' : '南富山駅前', 219, 3, 794, 169, '#ffb53d')
-  label(north ? 'IWASEHAMA' : 'MINAMI-TOYAMA STATION', 219, 168, 794, 67, '#ffbf46')
+  label(blue ? '5' : '4', 16, 14, 188, 210)
+  label(north ? '岩 瀬 浜' : blue ? '富山大学前' : '南富山駅前', 219, 3, 794, 169, '#ffb53d')
+  label(north ? 'IWASEHAMA' : blue ? 'TOYAMA UNIVERSITY' : 'MINAMI-TOYAMA STATION', 219, 168, 794, 67, '#ffbf46')
   ctx.fillStyle = '#0003'
   for (let i = 0; i < 1024; i += 7) ctx.fillRect(i, 0, 1.5, 237)
   for (let i = 0; i < 238; i += 7) ctx.fillRect(0, i, 1024, 1.5)
@@ -384,69 +385,220 @@ function trackFinish() {
   ctx.putImageData(image,0,0)
   const map = new THREE.CanvasTexture(canvas)
   map.wrapT = THREE.RepeatWrapping
-  map.repeat.y = 96
   map.anisotropy = 8
   map.colorSpace = THREE.SRGBColorSpace
   return new THREE.MeshLambertMaterial({map})
 }
 
-function tracks(w) {
-  const slab = new THREE.Mesh(new THREE.PlaneGeometry(8,770),trackFinish())
-  slab.rotation.x = -Math.PI/2
-  slab.position.set(-15.5,.024,65)
-  slab.receiveShadow = true
-  w.add(slab)
-  const head = new THREE.MeshPhongMaterial({color:0x888889, specular:0xb6c7cd, shininess:28})
-  // Short sections avoid depth artifacts on near-horizontal lines as the
-  // camera crosses the tracks.
-  const line = (x,y,z,b,h,d,c) => {
-    const pieces = Math.ceil(d/25)
-    for (let i=0;i<pieces;i++) w.box(x,y,z-d*.5+d*(i+.5)/pieces,b,h,d/pieces,c,0,false)
+// Fillet the bends in the GTFS line, then use the same distance coordinates
+// for the concrete bed, rails, wires, vehicles and platform edges.
+function alignment(points) {
+  const vertices = [new THREE.Vector2(...points[0])]
+  for(let i=1; i<points.length-1; i++) {
+    const middle = new THREE.Vector2(...points[i])
+    const previous = new THREE.Vector2(...points[i-1]).sub(middle)
+    const next = new THREE.Vector2(...points[i+1]).sub(middle)
+    const cut = Math.min(24, .45*previous.length(), .45*next.length())
+    const from = previous.setLength(cut).add(middle)
+    const to = next.setLength(cut).add(middle)
+    const curve = new THREE.QuadraticBezierCurve(from,middle,to)
+    vertices.push(...curve.getPoints(Math.ceil(cut/2)))
   }
-  for(const x of [-17.5,-13.5]) {
-    for(const side of [1,-1]) {
-      const rx = x + side*.561
-      line(rx,.032,65,.059,.019,770,head)
-      line(rx-.023,.038,65,.011,.009,770,0xd1cbbb)
+  vertices.push(new THREE.Vector2(...points.at(-1)))
+  const nodes = []
+  let length = 0
+  for(let i=0; i<vertices.length; i++) {
+    const p = vertices[i], previous = vertices[i-1] || p, next = vertices[i+1] || p
+    const tangent = p.clone().sub(previous).normalize().add(next.clone().sub(p).normalize()).normalize()
+    const distance = p.distanceTo(previous)
+    const steps = Math.ceil(distance/20)
+    for(let j=1; j<steps; j++) {
+      const {x,y} = previous.clone().lerp(p,j/steps)
+      nodes.push({x,z:y,d:length+j*distance/steps,angle:Math.atan2(p.x-previous.x,p.y-previous.y)})
     }
-    line(x,5.362,65,.023,.023,770,0x383631)
-    line(x,5.712,65,.015,.014,770,0x383631)
-    for(let z=-318;z<450;z+=7.2) line(x,5.537,z,.011,.35,.012,0x454443)
+    length += distance
+    nodes.push({x:p.x,z:p.y,d:length,angle:Math.atan2(tangent.x,tangent.y)})
   }
-  // The overhead spans leave the plaza and concourse clear of masts.
-  for(let z=-309;z<450;z+=36) {
-    if ((z > -60 && z < 47) || (z > 64 && z < 84)) continue
-    w.solid(-15.5,z,.25,.25)
-    w.box(-15.5,3.237,z,.137,6.475,.137,0x454a4a)
-    w.box(-15.5,.351,z,.272,.654,.272,0x6c7071)
-    w.box(-15.5,.803,z,.189,.235,.189,0xebad3d)
-    w.box(-15.5,5.979,z,4.69,.076,.089,0x44484a)
-    for(const x of [-17.5,-13.5]) {
-      line(x,5.649,z,.052,.592,.052,0x4b5150)
-      line(x,5.812,z,.123,.136,.123,0x313435)
+  function at(d,offset=0) {
+    let lo=0,hi=nodes.length-1
+    while(hi-lo>1) {
+      const mid=(lo+hi)>>1
+      if(d<nodes[mid].d)hi=mid
+      else lo=mid
     }
+    const a=nodes[lo], b=nodes[hi]
+    const t=THREE.MathUtils.clamp((d-a.d)/(b.d-a.d),0,1)
+    const da=b.angle-a.angle
+    const angle=a.angle+t*Math.atan2(Math.sin(da),Math.cos(da))
+    return {x:a.x+t*(b.x-a.x)+offset*Math.cos(angle),
+      z:a.z+t*(b.z-a.z)-offset*Math.sin(angle),angle}
   }
-  for (const side of [-1,1]) {
-    const x = -15.5 + side*4.03
-    const tint = side===1 ? '#08708f' : '#c23423'
-    for(const z of [-43,-22]) {
-      for(const offset of [-1.58,1.58]) w.box(x,4.807,z+offset,.05,3.28,.05,0x46545b)
-      w.box(x,3.013,z,.167,.694,4.42,0x162331)
-      const style = {rotationY:side*Math.PI/2,bg:'#1a2531'}
-      w.label(side===1?'岩瀬浜方面':'南富山駅前方面',x+side*.09,3.144,z-side*.333,3.59,.383,style)
-      w.label(side===1?'For Iwasehama':'For Minami-Toyama',x+side*.09,2.817,z-side*.333,3.59,.236,style)
-      w.label('6',x+side*.09,3.013,z+side*1.844,.619,.61,{...style,bg:tint})
-      w.label('富山駅    Toyama Sta.',x-side*.09,3.013,z,4.325,.59,{...style,rotationY:-style.rotationY})
+  function project(x,z) {
+    let best=Infinity,along=0
+    for(let i=1;i<nodes.length;i++) {
+      const a=nodes[i-1],b=nodes[i],dx=b.x-a.x,dz=b.z-a.z
+      const t=THREE.MathUtils.clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1)
+      const dist=(a.x+t*dx-x)**2+(a.z+t*dz-z)**2
+      if(dist<best) {best=dist;along=a.d+t*(b.d-a.d)}
     }
-    for(const [z,len] of [[-36,31],[16.5,21]]) {
-      line(x,.039,z,.461,.063,len,0xa19b8e)
-      line(x,.068,z,.249,.016,len,0xeab836)
-      line(x-side*.239,.066,z,.047,.013,len,0xf6f1da)
-      for (let j=-len*.5; j<len*.5; j+=.5) {
-        line(x,.076,z+j,.25,.007,.014,0xab8330)
+    return {dist:best,along}
+  }
+  return {nodes,length,at,project}
+}
+
+function railBed(w,path,slab,steel,wire,layer) {
+  const vertices=[],uv=[],indices=[]
+  for(const {x,z,angle,d} of path.nodes) {
+    const base=vertices.length/3
+    for(const r of [-4,4]) {
+      vertices.push(x+r*Math.cos(angle),.024+layer*.001,z-r*Math.sin(angle))
+      uv.push(.5+r/8,d/8)
+    }
+    if(base)indices.push(base-2,base,base-1,base,base+1,base-1)
+  }
+  const geometry=new THREE.BufferGeometry()
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3))
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  const bed=new THREE.Mesh(geometry,slab)
+  bed.receiveShadow=true
+  w.add(bed)
+  const strip=(batch,offset,y,width,height,color)=>{
+    const pts=[]
+    for(const {x,z,angle} of path.nodes) {
+      for(const side of [-.5,.5]) {
+        const r=offset+side*width
+        pts.push([x+r*Math.cos(angle),y+height*side,z-r*Math.sin(angle)])
       }
     }
+    batch.strip(pts,color)
   }
+  for(const t of [-2,2]) {
+    for(const s of [-.561,.561]) {
+      strip(steel,t+s,.041+layer*.001,.06,0,0x969798)
+      strip(steel,t+s-.024,.042+layer*.001,.012,0,0xe4ded2)
+      strip(steel,t+s+.03,.033,0,.018,0x675449)
+    }
+    for(const y of [5.362,5.712]) {
+      strip(wire,t,y,.019,0,0x383631)
+      strip(wire,t,y,0,.019,0x383631)
+    }
+    for(let d=0;d<path.length;d+=7.2) {
+      const {x,z}=path.at(d,t)
+      w.box(x,5.537,z,.011,.35,.012,0x454443,0,false)
+    }
+  }
+  for(let d=18;d<path.length;d+=36) {
+    const {x,z,angle}=path.at(d)
+    if((z>-65 && z<47 && x<0) || (z>80 && z<120 && x<75))continue
+    w.solid(x,z,.25,.25)
+    w.box(x,3.237,z,.137,6.475,.137,0x454a4a,angle)
+    w.box(x,.351,z,.272,.654,.272,0x6c7071,angle)
+    w.box(x,.803,z,.189,.235,.189,0xebad3d,angle)
+    w.box(x,5.979,z,4.69,.076,.089,0x44484a,angle)
+    for(const r of [-2,2]) {
+      const p=path.at(d,r)
+      w.box(p.x,5.649,p.z,.052,.592,.052,0x4b5150,angle,false)
+      w.box(p.x,5.812,p.z,.123,.136,.123,0x313435,angle,false)
+    }
+  }
+}
+
+function stationPlatform(w,path) {
+  for(const side of [-1,1]) {
+    const tint = side===1 ? '#08708f' : '#c23423'
+    for(const z0 of [-43,-22]) {
+      const {along}=path.project(-28.4,z0)
+      const {x,z,angle}=path.at(along,side*4.03)
+      for(const offset of [-1.58,1.58]) {
+        const p=path.at(along+offset,side*4.03)
+        w.box(p.x,4.807,p.z,.05,3.28,.05,0x46545b)
+      }
+      w.box(x,3.013,z,.167,.694,4.42,0x162331,angle)
+      const style = {rotationY:angle+side*Math.PI/2,bg:'#1a2531'}
+      const label=(text,y,width,h,offset,r,options=style)=>{
+        const px=x+side*(offset*Math.sin(angle)+r*Math.cos(angle))
+        const pz=z+side*(offset*Math.cos(angle)-r*Math.sin(angle))
+        w.label(text,px,y,pz,width,h,options)
+      }
+      label(side===1?'岩瀬浜方面':'南富山駅前方面',3.144,3.59,.383,-.333,.09)
+      label(side===1?'For Iwasehama':'For Minami-Toyama',2.817,3.59,.236,-.333,.09)
+      label(side===1?'5':'4',3.013,.619,.61,1.844,.09,{...style,bg:tint})
+      label('富山駅    Toyama Sta.',3.013,4.325,.59,0,-.09,{...style,rotationY:style.rotationY+Math.PI})
+    }
+    for(const [z,len] of [[-36,31],[16.5,21]]) {
+      const {along}=path.project(-28,z)
+      function line(r,y,width,h,length,color,d=0) {
+        const p=path.at(along+d,r*side)
+        w.box(p.x,y,p.z,width,h,length,color,p.angle,false)
+      }
+      line(4.03,.039,.461,.063,len,0xa19b8e)
+      line(4.03,.068,.249,.016,len,0xeab836)
+      line(3.791,.066,.047,.013,len,0xf6f1da)
+      for(let j=-len*.5;j<len*.5;j+=.5)line(4.03,.076,.25,.007,.014,0xab8330,j)
+    }
+  }
+}
+
+// The source lists a representative boarding point per stop. Add narrow
+// opposing islands following the direction of travel at each site.
+function streetPlatform(w,path,along,stop) {
+  const {x,z,angle}=path.at(along)
+  const cos=Math.cos(angle),sin=Math.sin(angle)
+  const number=stop.id.match(/C\d+/)?.[0] || 'LRT'
+  const blue=number>='C26'
+  // C26 serves only the Iwasehama-bound direction in the GTFS stop times.
+  for(const side of number==='C26'?[1]:[-1,1]) {
+    const point=(r,d)=>[x+side*(r*cos+d*sin),z+side*(-r*sin+d*cos)]
+    const part=(r,y,d,width,h,l,color,solid=false)=>{
+      const [a,b]=point(r,d)
+      w.box(a,y,b,width,h,l,color,angle)
+      if(solid)w.solid(a,b,width,l).angle=angle
+    }
+    part(4.06,.095,0,1.28,.19,21,0xa49d8f)
+    part(3.65,.199,0,.25,.018,20.96,0xf1bb48)
+    part(3.45,.198,0,.043,.016,20.96,0xfff9dd)
+    part(4.11,3.04,0,1.55,.13,14.3,0xe8eae6)
+    part(4.11,2.946,0,1.48,.061,14.3,blue?0x008ab2:0xa33e36)
+    for(const d of [-6.8,-2.3,2.3,6.8]) {
+      part(4.55,1.56,d,.103,2.88,.11,0x525d63,true)
+      part(4.11,2.84,d,1.42,.18,.083,0x72787a)
+    }
+    for(const d of [-4.6,4.6]) {
+      part(4.38,.55,d,.37,.102,2.93,0x996948)
+      for(const t of [-1.21,1.21])part(4.38,.34,d+t,.34,.34,.083,0x4a5256)
+      part(4.54,1.02,d,.058,.072,4.44,0x72787a)
+    }
+    part(4.55,2.18,0,.089,.62,4.32,0x172731)
+    for(const face of [-1,1]) {
+      const [a,b]=point(4.55+face*.052,-face*.31)
+      const [c,d]=point(4.55+face*.052,face*1.805)
+      const rotationY=angle+side*face*Math.PI/2
+      w.label(stop.n,a,2.18,b,3.49,.451,{rotationY,bg:'#182931',pixelsPerMeter:112})
+      w.label(number,c,2.18,d,.635,.56,{rotationY,bg:blue?'#08708f':'#b03831',pixelsPerMeter:112})
+    }
+  }
+}
+
+function tracks(w) {
+  const {south,east,north,marunouchi}=Object.fromEntries(transit.tracks.map(t=>[t.id,t.p]))
+  // The sparse bend north of the station cuts the corner of a small OSM
+  // building. Keep the slab east of it and west of the adjacent road.
+  const northLine=[...north.slice(0,2),[11.9,-189.2],[11.6,-208],...north.slice(3)]
+  const trunk=alignment([...northLine.reverse(),...south.slice(1)])
+  const paths=[trunk,alignment([east[0],south[2],...east.slice(1)]),alignment(marunouchi)]
+  const slab=trackFinish(),steel=batch(),wire=batch()
+  paths.forEach((path,i)=>railBed(w,path,slab,steel,wire,i))
+  steel.bake(w,new THREE.MeshPhongMaterial({vertexColors:true,side:THREE.DoubleSide,specular:0xb6c7cd,shininess:28})).receiveShadow=true
+  wire.bake(w,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}))
+  stationPlatform(w,trunk)
+  for(const stop of transit.stops) {
+    if(stop.kind!=='tram'||stop.n==='富山駅')continue
+    const nearest=paths.map(path=>({path,...path.project(stop.x,stop.z)})).sort((a,b)=>a.dist-b.dist)[0]
+    streetPlatform(w,nearest.path,nearest.along,stop)
+  }
+  return trunk
 }
 
 function vehicleShade() {
@@ -468,49 +620,78 @@ function vehicleShade() {
   return shadow
 }
 
+// Symmetric acceleration and braking over a prescribed distance and duration.
+function journey(t,from,to,start,end,ramp) {
+  const duration=end-start
+  const dt=THREE.MathUtils.clamp(t-start,0,duration)
+  const coast=duration-ramp
+  const progress=dt<ramp ? dt*dt/(2*ramp) :
+    dt>coast ? coast-(duration-dt)**2/(2*ramp) : dt-ramp/2
+  return from+(to-from)*progress/coast
+}
+
+function pose(path,d,side) {
+  // Use both bogies on bends, so a cab doesn't swing off the rails.
+  const a=path.at(d-5,side),b=path.at(d+5,side)
+  return {x:(a.x+b.x)/2,z:(a.z+b.z)/2,angle:Math.atan2(b.x-a.x,b.z-a.z)}
+}
+
 export function buildTram(w) {
-  tracks(w)
-  const south = vehicle(false), north = vehicle(true)
-  south.position.set(-17.5,0,16.5)
-  north.position.set(-13.5,0,191)
-  const shadow = vehicleShade()
+  const path=tracks(w)
+  const south=vehicle(false),north=vehicle(true)
+  const parked=pose(path,path.project(-28,16.5).along,-2)
+  south.position.set(parked.x,0,parked.z)
+  south.rotation.y=parked.angle
+  const shadow=vehicleShade()
   north.add(shadow)
   south.add(shadow.clone())
   w.add(south)
   w.add(north)
-  w.solid(-17.5,16.5,2.56,19)
-  const obstacle = w.solid(-13.5,191,2.56,19)
+  w.solid(parked.x,parked.z,2.56,19).angle=parked.angle
+  const obstacle=w.solid(0,0,2.56,19)
 
-  // Reflect the timetable on the return journey. Stop at each terminus and
-  // spend 12 s at Toyama Station, crossing the avenue at t=14 and t=134.
-  return function moveTram(elapsed, player) {
-    const phase = (elapsed+46)%240
-    const t = Math.min(phase,240-phase)
-    const speed = 8.5, brake = 83/speed
-    const arrival = 67 + brake, departure = arrival + 12
-    let z
-    if(t<14) z = 412
-    else if(t<26) z = 412-speed*(t-14)**2/24
-    else if(t<67) z = 72-speed*(t-60)
-    else if(t<arrival) z = -29+speed*(arrival-t)**2/(2*brake)
-    else if(t<departure) z = -29
-    else if(t<departure+10) z = -29-speed*(t-departure)**2/20
-    else z = -29-speed*(t-departure-5)+speed*Math.max(t-110,0)**2/20
+  // Scale the middle leg to meet the avenue at 14 and 134 seconds, in
+  // sync with the traffic loop. Dwell at three actual boarding locations.
+  const approach=path.project(-11.8,474).along
+  const shinTomicho=path.project(-14,306.8).along
+  const station=path.project(-28.4,-20.6).along
+  const canal=path.project(4.4,-289.9).along
+  const crossing=path.project(-19.2,103.5).along
+  const speed=(shinTomicho-crossing)/22
+  const arrival=34+8+(shinTomicho-station)/speed
+  function moveTram(elapsed,player) {
+    const phase=(elapsed+46)%240
+    const t=Math.min(phase,240-phase)
+    const d=t<34 ? journey(t,approach,shinTomicho,0,24,6) :
+      t<86 ? journey(t,shinTomicho,station,34,arrival,8) :
+      journey(t,station,canal,86,118,6)
+    const {x,z,angle}=pose(path,d,2)
     north.userData.reverse(phase>120)
-    north.position.z = z
-    obstacle.z = z
-    moveTram.z = z
-    // Guide pedestrians clear of the cab before contact so they never get
-    // pinned for the whole station stop. Use the open east side near a mast.
-    if (!player) return
-    const dx = player.x-obstacle.x, dz = (phase>120 ? -1 : 1)*(z-player.z)
-    if (Math.abs(dx)<1.58 && dz>-9.79 && dz<13.8) {
-      const ease = THREE.MathUtils.smoothstep(13.8-dz,0,4)
-      const clearance = ease*1.58
-      const left = obstacle.x-1.58
-      if (Math.abs(dx)<clearance) {
-        player.x = obstacle.x + (dx<0 && !w.blocked(left,player.z) ? -clearance : clearance)
+    north.rotation.y=angle+Math.PI
+    north.position.set(x,0,z)
+    obstacle.x=moveTram.x=x
+    obstacle.z=moveTram.z=z
+    obstacle.angle=angle
+    if(!player)return
+    // Deflect the pedestrian smoothly in the tram's local frame. Check
+    // the alternative side if the preferred side abuts a mast or bench.
+    const cos=Math.cos(angle),sin=Math.sin(angle)
+    const dx=(player.x-x)*cos-(player.z-z)*sin
+    const dz=((player.z-z)*cos+(player.x-x)*sin)*(phase>120?1:-1)
+    if(Math.abs(dx)>1.63 || dz < -9.8 || dz>13.8)return
+    const clearance=1.63*THREE.MathUtils.smoothstep(13.8-dz,0,4)
+    if(Math.abs(dx)>=clearance)return
+    const preferred=dx<0?-1:1
+    for(const side of [preferred,-preferred]) {
+      const shift=clearance*side-dx
+      const px=player.x+cos*shift,pz=player.z-sin*shift
+      if(!w.blocked(px,pz)) {
+        player.x=px
+        player.z=pz
+        break
       }
     }
   }
+  moveTram(0)
+  return moveTram
 }

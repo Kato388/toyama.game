@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {busStops} from './bus.js'
 import {makeFoliage} from './foliage.js'
 import {canvasMap,drawing} from './world.js'
 
@@ -75,67 +76,53 @@ export function plaza(w) {
     for(const d of [-.12,-.04,.04,.12])strip(d,.032,.021,0xffce55)
     for(let t=-length/2;t<length/2;t+=.36)b(x+(across?t:0),.025,z+(across?0:t),across?.012:.36,.003,across?.36:.012,0x946b3a,0,false)
   }
-  path(0,33.4,66.8);path(0,-87,58);path(-5.54,30.6,10.72,true)
-  path(-53.84,30.6,68,true);path(-42,48.8,36,true)
-  for(const x of [-42,0]) {
-    for(let i=0;i<11;i++)b(x,.0185,67.45+.91*i,4.3,.005,.46,white,0,false)
-    for(const z of [66.55,77.58])b(x,.026,z,3.96,.019,.42,gold,0,false)
-    for(const s of [-1,1]){
-      const a=x+s*2.85,z=s>0?66:78
+  path(0,45.2,90.4);path(0,-87,58)
+  path(-11.26,30.6,22.15,true);path(-42.62,30.6,18.4,true)
+  path(-42,60.6,60)
+  const walkLight=new T.MeshBasicMaterial({color:0x4af1ae})
+  for(const [x,start,end] of [[-42,90.75,113.35],[0,90.5,117.35]]) {
+    const steps=Math.round((end-start)/.94)
+    for(let i=1;i<steps;i++)b(x,.036,start+(end-start)*i/steps,4.3,.006,.46,white,0,false)
+    for(const z of [start,end])b(x,.026,z,3.96,.019,.42,gold,0,false)
+    for(const s of [-1,1]) {
+      const a=x+s*2.85,z=s>0?start-.3:end+.3
       post(a,z,4.47,.125,metal)
       w.solid(a,z,.17,.17)
       b(a,3.38,z,.4,.79,.23,dark)
       for(const dz of [-1,1]) {
         b(a,3.58,z+dz*.121,.28,.28,.03,0x673128)
-        b(a,3.18,z+dz*.121,.28,.28,.03,new T.MeshBasicMaterial({color:0x4af1ae}))
+        b(a,3.18,z+dz*.121,.28,.28,.03,walkLight)
       }
     }
   }
-  for(let x=-87;x<=88;x+=6) if(Math.abs(x)>4 && Math.abs(x+42)>4 && Math.abs(x+15)>6)b(x,.018,72,2.6,.007,.128,white,0,false)
-  for(const x of [-72,-54,-31,-6,8,25,45,65,81]) {
-    lamp(x,63,x%2?1:-1)
-    for(const z of [65,78]) {
-      if(z===78&&x===-6)continue
+  for(const x of [-76,-56,-33,-8,9,26,44,82]) {
+    lamp(x,88,x%2?1:-1)
+    for(const z of [90,117.5]) {
       post(x,z,.92,.136,metal)
       b(x,.81,z,.14,.049,.14,0xf1ce6d)
       w.solid(x,z,.15,.15)
     }
   }
   for(const [x,z,h,width] of [
-    [13,19,8.4,9],[24,18,6.6,8],[9,33,7.5,8],[22,46,8,10],[38,13,8,11],
-    [-28,17,7.4,7],[-27,34,7.2,6],[-45,19,6,8],[-58,24,8.4,7],
-    [-62,46,7.6,9],[-33,54,9.3,8],[6,57,7,6],[-31,-76,8,7],[14,-75,8,8],[36,-85,9,9]
+    [-44,21,8.6,8],[-38,45,8,7],[-46,62,9.3,7],[-36,80,7,6],
+    [-44,10,7.1,7],[-7,57,8.1,9],[-10,74,8,8],
+    [38,34,7,8],[52,56,7.5,9],[46,47,6.8,8],[83,66,7.3,7],
+    [-42,-76,8,7],[14,-75,8,8],[34,-84,9,9]
   ]) {
     plants.bed(x,z,width,2.6)
     plants.tree(x,z,h)
     bench(x+1.03,z+1.86)
     if(width>=8)bench(x-1.7,z+1.86)
   }
-  for(const [x,z,dir] of [[6,17,1],[-23,28,-1],[-38,19,1],[-7,52,-1],[31,18,1],[48,15,-1],[-8,-72,1],[7,-72,-1],[-27,-85,-1]])lamp(x,z,dir)
+  for(const [x,z,dir] of [[2,17,1],[-37,28,-1],[-48,10,1],[-16,55,-1],[32,7,1],[51,6,-1],[-8,-72,1],[7,-72,-1],[-34,-85,-1]])lamp(x,z,dir)
   for(const z of [-94,-79,-69]) {
-    for(const x of [-66,-46,55,73])plants.tree(x,z,6+Math.cos(z))
+    for(const x of [-61,-46,61,73])if(!w.blocked(x,z,1))plants.tree(x,z,6+Math.cos(z))
   }
-  for(const x of [-74,-54,19,34,54,77])plants.tree(x,59,6.6)
-  for(const z of [10,23,45,57])for(const x of [-76,54,77])plants.tree(x,z,6.3+Math.cos(x*z)*1.6)
-  for(const z of [123,148,175,208,246,275]) {
-    lamp(-5,z,0)
+  for(const z of [127,154,182,208,246,275]) {
+    if(!w.blocked(-4,z,1))lamp(-4,z,0)
     if(!w.blocked(-26,z,1.1)) plants.tree(-26,z,7.4)
   }
-  // Bus shelters on the east side of the plaza, framed in dark steel.
-  const glass=new T.MeshStandardMaterial({color:0x6596a8,transparent:true,opacity:.29,roughness:.14})
-  for(const [i,x] of [35,49,63].entries()) {
-    b(x,3.35,32,14,.17,4.6,white)
-    b(x,3.25,32,13.95,.067,4.6,dark)
-    for(const a of [x-5.3,x,x+5.3]) {
-      b(a,1.63,31,.17,3.26,.17,dark)
-      w.solid(a,31,.19,.18)
-    }
-    b(x,1.52,31,10.55,2.9,.04,glass)
-    w.solid(x,31,10.6,.09)
-    b(x,1.24,31,10.62,.09,.051,white)
-    bench(x-2.3,31.91);bench(x+2.3,31.91)
-    w.label((i+1)+'    バスのりば    BUS STOP',x,2.8,32.62,5,.69,{bg:'#193a52'})
-  }
+  busStops(w)
   for(const side of [-1,1]) {
     for(let j=0;j<22;j++) {
       const x=side*(84+16*j)
@@ -145,12 +132,12 @@ export function plaza(w) {
       w.solid(x,-29,2.1,9.9)
     }
   }
-  plants.bed(-3.7,34.5,5.3,2.3)
-  plants.tree(-3,34.5,8.35)
-  plants.tree(-23.5,46,10.2)
-  plants.tree(-24.5,41.5,8.4)
-  bench(-4.17,36.03)
-  for(const [x,z,width,depth] of [[-68,81,24,9],[-42,81,22,8],[15,81,22,10],[0,1,27,17],[0,-59,27,17],[-17.5,27,6,7]]) {
+  plants.bed(-11.6,35.5,5.3,2.3)
+  plants.tree(-11.1,35.5,8.7)
+  plants.tree(-37.5,54,10.2)
+  plants.tree(-36.5,50,8.4)
+  bench(-12.07,37.03)
+  for(const [x,z,width,depth] of [[-61,123,24,9],[-35.5,123,22,8],[16,123,22,10],[0,1,27,17],[0,-59,27,17],[-30,27,6,7]]) {
     w.instance(plane,glow,x,.045,z,width,depth,1,0,false,-Math.PI/2)
   }
   plants.finish()

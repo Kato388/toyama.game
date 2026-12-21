@@ -101,14 +101,14 @@ const commuters = [
   [0,-60,0,53,.82,1.3,84,0,1.02], [0,-60,0,53,1.52,1.2,124,3,.94],
   [0,-60,0,53,1.57,1.35,67,2,.99], [0,-60,0,53,.8,1.25,174,1,.95],
   [0,-60,0,53,.9,1.42,222,5,1.04], [0,-60,0,53,1.5,1.29,38,4,.96],
-  [-7,8,39,8,.65,1.37,18,5,.98], [-7,8,39,8,.66,1.36,58,0,1.04],
-  [-7,8,39,8,.55,1.15,5,1,.95], [-7,8,39,8,.6,1.29,78,4,.96],
-  [-6,37,56,37,.58,1.22,26,3,.96], [-6,37,56,37,.72,1.35,95,2,1.03],
-  [-68,37,-39,37,.74,1.19,15,1,.95], [-68,37,-39,37,.61,1.44,36,5,1.03],
-  [-78,79,-23,79,.52,1.15,18,3,.96], [-78,79,-23,79,.72,1.28,77,2,1.04],
-  [-7,79,58,79,.59,1.24,111,4,.95], [-7,79,58,79,.66,1.45,40,0,1.01],
+  [-7,8,21,8,.65,1.37,18,5,.98], [-7,8,21,8,.66,1.36,58,0,1.04],
+  [-7,8,21,8,.55,1.15,5,1,.95], [-7,8,21,8,.6,1.29,78,4,.96],
+  [-6,12,47,12,.58,1.22,26,3,.96], [-6,12,47,12,.72,1.35,95,2,1.03],
+  [-49,38,-35,38,.74,1.19,15,1,.95], [-49,38,-35,38,.61,1.44,36,5,1.03],
+  [-74,119,-25,119,.52,1.15,18,3,.96], [-74,119,-25,119,.72,1.28,77,2,1.04],
+  [-3,119,53,119,.59,1.24,111,4,.95], [-3,119,53,119,.66,1.45,40,0,1.01],
   [-8,-64,32,-64,.71,1.36,12,2,1.01], [-8,-64,32,-64,.75,1.22,62,1,.96],
-  [-59,-64,-24,-64,.6,1.25,4,0,1.03]
+  [-59,-64,-35,-64,.6,1.25,4,0,1.03]
 ]
 
 // Shirt, trousers, footwear, bag, hair
@@ -510,23 +510,34 @@ function traffic(batch, shadow) {
     [-1,5,2], [-1,18,1], [-1,27,0], [-1,47,3], [-1,54,4]
   ]
   const vehicles=models.map(({geometry})=>batch(geometry,3,mat))
-  const tire=batch(wheel(),fleet.length*4,mat)
+  const tire=batch(wheel(),(fleet.length+1)*4,mat)
   const chassis=new THREE.Matrix4()
   const speed=7.5
-  const curve = x=>Math.min(30,Math.max(0,(Math.abs(x)-90)*.5))
+  // Divided approach road. The two lanes meet west of the bus terminal.
+  const east=[[-225,102],[-180.8,99.3],[-97.5,97.4],[-82.9,97.5],[-67.9,95.3],[-16.4,95.7],[1.4,94.8],[43.7,95.2],[59.6,94.7],[89.4,96.1],[139.5,96.4],[172.8,98.2],[254.6,99.2]]
+  const west=[[-225,109],[-180.8,106.7],[-97.5,104.8],[-82.9,104.9],[-70.4,107.5],[-32.3,109.2],[-11.1,110.8],[10.2,113.1],[59.1,112.1],[88.8,111.3],[164.9,111.5],[303.8,110.9]]
+  function lane(points,x) {
+    let i=1
+    while(i<points.length-1 && points[i][0]<x)i++
+    const [a,b]=points[i-1],[c,d]=points[i]
+    return b+(d-b)*(x-a)/(c-a)
+  }
+  // A bus waiting beside the west edge of the boarding loop.
+  fleet.push([0,0,4])
   return t => {
     for (const [direction,crossing,style] of fleet) {
       const {axles,w,l,radius}=models[style]
-      const dist = direction*((t%60)-crossing)*speed - 13.5
-      const x = THREE.MathUtils.euclideanModulo(dist+225,450)-225
-      const z = (direction>0 ? 70 : 74) + curve(x)
-      const yaw = Math.atan2(direction*6,direction*(curve(x+3)-curve(x-3)))
+      const dist = direction*((t%60)-crossing)*speed - 19
+      const points=direction>0?east:west
+      const x = direction ? THREE.MathUtils.euclideanModulo(dist+225,450)-225 : 11.7
+      const z = direction ? lane(points,x) : 40.6
+      const yaw = direction ? Math.atan2(direction*6,direction*(lane(points,x+3)-lane(points,x-3))) : -.09
       chassis.makeRotationY(yaw).setPosition(x,.012,z)
       vehicles[style](chassis,null)
       for (const axle of axles) {
         for (const s of both) {
           tire(chassis,null,(w-radius*.18)*s,radius,axle,
-            radius,radius,radius,speed*t/radius)
+            radius,radius,radius,direction?speed*t/radius:0)
           shadow(chassis,null,(w-radius*.33)*s,.021,axle,.815,1,1.26)
         }
         shadow(chassis,null,0,.021,axle*.68,w*3.076,1,l*1.884)
@@ -536,11 +547,15 @@ function traffic(batch, shadow) {
 }
 
 export function buildLife(world) {
-  const {batch,flush}=batches(world)
+  const group=new THREE.Group()
+  world.add(group)
+  const {batch,flush}=batches(group)
   const shadow=shadowBatch(batch)
   const walkers=people(batch,shadow)
   const cars=traffic(batch,shadow)
-  function update(elapsedSeconds) {
+  function update(elapsedSeconds,nearby=true) {
+    group.visible=nearby
+    if(!nearby)return
     walkers(elapsedSeconds)
     cars(elapsedSeconds)
     flush()
@@ -548,3 +563,5 @@ export function buildLife(world) {
   update(0)
   return update
 }
+
+export {car,trafficPaint,wheel}
