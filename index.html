@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <title>TOYAMA | 富山駅周辺を歩く</title>
+  <meta name="theme-color" content="#132936">
+  <link rel="icon" href="./mount.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./src/hud.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.42 1.42m11.16 11.16L19 19M5 19l1.42-1.42M17.58 6.42 19 5"/></symbol>
+  <symbol id="dusk" viewBox="0 0 24 24"><path d="M2 17h20M6 21h12M7 14a5 5 0 0 1 10 0M12 3v2M4 6l1.5 1.5M20 6l-1.5 1.5M2 13h1M21 13h1"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13.5A9 9 0 0 1 10.5 3 9.1 9.1 0 1 0 21 13.5Z"/><path d="M17 3v5m-2.5-2.5h5"/></symbol>
+  <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16.5 9.5l5 5M16.5 14.5l5-5"/></symbol>
+  <symbol id="loud" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8.5q3.5 3.5 0 7M19 5q6.5 7 0 14"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M9 20v-5H4m11 5v-5h5"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M19.5 10c0 5.6-7.5 11.5-7.5 11.5S4.5 15.6 4.5 10a7.5 7.5 0 1 1 15 0Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+  <symbol id="mouse" viewBox="0 0 24 24"><rect x="5" y="1.6" width="14" height="21" rx="7"/><path d="M12 6v4"/></symbol>
+  <symbol id="bookmap" viewBox="0 0 24 24"><path d="m2.5 5 6-2 7 2 6-2v16l-6 2-7-2-6 2zM8.5 3v16m7-14v16"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="m7 6 2-3h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
+</svg>
+<canvas id="view" aria-label="富山市の3D風景"></canvas>
+<div id="hud">
+  <header><div class="logo"><img src="./mount.svg" alt=""><div><b>TOYAMA</b><small>CITY WALK</small></div></div></header>
+  <nav aria-label="環境設定">
+    <button id="clock" aria-label="時間帯を変更" aria-expanded="false"><svg><use href="#sun"/></svg><span>16:00</span><svg><use href="#arrow"/></svg></button>
+    <button id="sound" aria-label="音をオン" title="環境音"><svg><use href="#mute"/></svg></button>
+    <button id="shot" aria-label="風景を画像で保存" title="風景を画像で保存"><svg><use href="#camera"/></svg></button>
+    <button id="full" aria-label="全画面" title="全画面"><svg><use href="#expand"/></svg></button>
+    <div id="times" hidden></div>
+  </nav>
+  <div id="reticle"></div>
+  <button id="radar" aria-label="周辺マップを開く"><canvas id="compass" width="408" height="408"></canvas></button>
+  <div id="where"><div><svg><use href="#pin"/></svg><span id="area">富山駅 南口</span></div><small id="roman">TOYAMA STATION SOUTH</small></div>
+  <div id="tips">
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>移動</span>
+    <span><kbd>Shift</kbd>走る</span>
+    <span><svg><use href="#mouse"/></svg>ドラッグで視点移動</span>
+    <button id="open-map"><kbd>M</kbd><svg><use href="#bookmap"/></svg>マップ</button>
+  </div>
+  <div id="stick" aria-hidden="true"><span></span></div>
+  <a id="copyright" href="https://www.openstreetmap.org/copyright/ja" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+</div>
+<div id="toast" role="status"></div>
+<dialog id="map">
+  <div class="plate">
+    <div class="places">
+      <div class="eyebrow">TOYAMA CITY</div>
+      <h1>周辺マップ</h1>
+      <p>行きたい場所を選んで移動</p>
+      <div id="list"></div>
+      <small>店名や内装、駅前の配置には創作を含みます。</small>
+    </div>
+    <div id="chart"><canvas id="plan"></canvas><div id="points"></div><button id="scale"></button>
+      <a href="https://www.openstreetmap.org/copyright/ja" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+    </div>
+    <button id="close-map" aria-label="マップを閉じる"><svg><use href="#exit"/></svg></button>
+  </div>
+</dialog>
+<div id="load"><div class="logo"><img src="./mount.svg" alt=""><div><b>TOYAMA</b><small>CITY WALK</small></div></div><i></i><p>富山の街を読み込んでいます</p></div>
+<script type="module" src="./src/main.js"></script>
+</body></html>
