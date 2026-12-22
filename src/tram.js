@@ -411,7 +411,7 @@ function alignment(points) {
     const p = vertices[i], previous = vertices[i-1] || p, next = vertices[i+1] || p
     const tangent = p.clone().sub(previous).normalize().add(next.clone().sub(p).normalize()).normalize()
     const distance = p.distanceTo(previous)
-    const steps = Math.ceil(distance/20)
+    const steps = Math.ceil(distance/2.5)
     for(let j=1; j<steps; j++) {
       const {x,y} = previous.clone().lerp(p,j/steps)
       nodes.push({x,z:y,d:length+j*distance/steps,angle:Math.atan2(p.x-previous.x,p.y-previous.y)})
@@ -451,7 +451,8 @@ function railBed(w,path,slab,steel,wire,layer) {
   for(const {x,z,angle,d} of path.nodes) {
     const base=vertices.length/3
     for(const r of [-4,4]) {
-      vertices.push(x+r*Math.cos(angle),.024+layer*.001,z-r*Math.sin(angle))
+      const a=x+r*Math.cos(angle),b=z-r*Math.sin(angle)
+      vertices.push(a,w.heightAt(a,b)+.073+layer*.001,b)
       uv.push(.5+r/8,d/8)
     }
     if(base)indices.push(base-2,base,base-1,base,base+1,base-1)
@@ -469,7 +470,8 @@ function railBed(w,path,slab,steel,wire,layer) {
     for(const {x,z,angle} of path.nodes) {
       for(const side of [-.5,.5]) {
         const r=offset+side*width
-        pts.push([x+r*Math.cos(angle),y+height*side,z-r*Math.sin(angle)])
+        const a=x+r*Math.cos(angle),b=z-r*Math.sin(angle)
+        pts.push([a,w.heightAt(a,b)+y+.048+height*side,b])
       }
     }
     batch.strip(pts,color)
@@ -640,7 +642,7 @@ export function buildTram(w) {
   const path=tracks(w)
   const south=vehicle(false),north=vehicle(true)
   const parked=pose(path,path.project(-28,16.5).along,-2)
-  south.position.set(parked.x,0,parked.z)
+  south.position.set(parked.x,w.heightAt(parked.x,parked.z)+.052,parked.z)
   south.rotation.y=parked.angle
   const shadow=vehicleShade()
   north.add(shadow)
@@ -668,7 +670,10 @@ export function buildTram(w) {
     const {x,z,angle}=pose(path,d,2)
     north.userData.reverse(phase>120)
     north.rotation.y=angle+Math.PI
-    north.position.set(x,0,z)
+    const dx=Math.sin(angle)*5,dz=Math.cos(angle)*5
+    const a=w.heightAt(x-dx,z-dz),b=w.heightAt(x+dx,z+dz)
+    north.position.set(x,(a+b)*.5+.052,z)
+    north.rotation.x=Math.atan2(b-a,10)
     obstacle.x=moveTram.x=x
     obstacle.z=moveTram.z=z
     obstacle.angle=angle
@@ -676,14 +681,14 @@ export function buildTram(w) {
     // Deflect the pedestrian smoothly in the tram's local frame. Check
     // the alternative side if the preferred side abuts a mast or bench.
     const cos=Math.cos(angle),sin=Math.sin(angle)
-    const dx=(player.x-x)*cos-(player.z-z)*sin
-    const dz=((player.z-z)*cos+(player.x-x)*sin)*(phase>120?1:-1)
-    if(Math.abs(dx)>1.63 || dz < -9.8 || dz>13.8)return
-    const clearance=1.63*THREE.MathUtils.smoothstep(13.8-dz,0,4)
-    if(Math.abs(dx)>=clearance)return
-    const preferred=dx<0?-1:1
+    const px0=(player.x-x)*cos-(player.z-z)*sin
+    const pz0=((player.z-z)*cos+(player.x-x)*sin)*(phase>120?1:-1)
+    if(Math.abs(px0)>1.63 || pz0 < -9.8 || pz0>13.8)return
+    const clearance=1.63*THREE.MathUtils.smoothstep(13.8-pz0,0,4)
+    if(Math.abs(px0)>=clearance)return
+    const preferred=px0<0?-1:1
     for(const side of [preferred,-preferred]) {
-      const shift=clearance*side-dx
+      const shift=clearance*side-px0
       const px=player.x+cos*shift,pz=player.z-sin*shift
       if(!w.blocked(px,pz)) {
         player.x=px

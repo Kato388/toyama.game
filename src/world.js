@@ -21,14 +21,14 @@ export function random(seed=1) {
 }
 
 // Batch one draw per geometry/material rather than one draw per facade detail.
-export function makeWorld(scene) {
+export function makeWorld(scene,heightAt=()=>0) {
   const batches=new Map(), labels=[]
   const standard=new T.MeshStandardMaterial({roughness:.71})
-  const cube=new T.BoxGeometry(), plane=new T.PlaneGeometry()
+  const cube=new T.BoxGeometry(), plane=new T.PlaneGeometry().rotateX(-Math.PI/2)
   const pose=new T.Object3D()
   const add=object=>scene.add(object)
   const physics=collisions()
-  function instance(geometry,paint,x,y,z,w,h,d,ry=0,cast=true,rx=0) {
+  function put(geometry,paint,x,y,z,w,h,d,ry=0,cast=true,rx=0,rz=0) {
     const material=paint?.isMaterial ? paint : standard
     // Separate the station, waterfront and civic district so the renderer
     // can discard distant details before submitting their instance buffers.
@@ -36,14 +36,12 @@ export function makeWorld(scene) {
     const k=geometry.id+':'+material.id+':'+cast+':'+district
     if(!batches.has(k)) batches.set(k,{geometry,material,cast,items:[]})
     pose.position.set(x,y,z)
-    pose.rotation.set(rx,ry,0,'YXZ')
+    pose.rotation.set(rx,ry,rz,'YXZ')
     pose.scale.set(w,h,d)
     pose.updateMatrix()
     batches.get(k).items.push([pose.matrix.clone(),material===standard ? paint : null])
   }
-  function box(x,y,z,w,h,d,mat,ry=0,cast=true) {
-    instance(cube,mat,x,y,z,w,h,d,ry,cast)
-  }
+
   const ctx=drawing(128,128)
   ctx.filter='blur(10px)'
   ctx.fillStyle='#090919'
@@ -54,7 +52,11 @@ export function makeWorld(scene) {
     if(!shadows.has(alpha)) shadows.set(alpha,new T.MeshBasicMaterial({
       map:shadowTex,transparent:true,depthWrite:false,opacity:alpha
     }))
-    instance(plane,shadows.get(alpha),x,.03,z,w*1.45,d*1.45,1,0,false,-Math.PI/2)
+    // Tilt shadow patches along the ground so they don't float at the
+    // edges of a slope. Shadows on larger hills fade at their edges.
+    const dx=Math.atan2(heightAt(x+w/2,z)-heightAt(x-w/2,z),w)
+    const dz=Math.atan2(heightAt(x,z+d/2)-heightAt(x,z-d/2),d)
+    put(plane,shadows.get(alpha),x,heightAt(x,z)+.045,z,w*1.45,1,d*1.45,0,false,-dz,dx)
   }
   function label(text,x,y,z,width,height,options={}) {
     const ratio=width/height
@@ -133,5 +135,24 @@ export function makeWorld(scene) {
       }
     }
   }
-  return {add,box,shade,label,finish,instance,...physics}
+  function frame(base,fixed=false) {
+    const height=typeof base==='number'?()=>base:base
+    return {
+      ...physics, heightAt:height, shade,
+      box(x,y,z,width,h,d,paint,ry=0,cast=true) {
+        put(cube,paint,x,y+height(x,z),z,width,h,d,ry,cast)
+      },
+      instance(geometry,paint,x,y,z,width,h,d,ry=0,cast=true,rx=0) {
+        put(geometry,paint,x,y+height(x,z),z,width,h,d,ry,cast,rx)
+      },
+      label(text,x,y,z,width,h,options) {
+        label(text,x,y+height(x,z),z,width,h,options)
+      },
+      add(object) {
+        if(fixed)object.position.y+=height(0,0)
+        add(object)
+      }
+    }
+  }
+  return {...frame(heightAt),finish,onBase:base=>frame(base,true)}
 }

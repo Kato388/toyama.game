@@ -15,6 +15,9 @@ import {buildTram} from '../src/tram.js'
 import {buildCastle} from '../src/castle.js'
 import {plaza} from '../src/plaza.js'
 import {Scene} from 'three'
+import {makeSurface} from '../src/surface.js'
+import {groundHeight,stationElevation,terrainGrid} from '../src/terrain.js'
+import {drapeOnGrid} from '../src/drape.js'
 
 test('handles thin walls, sliding, and the walkable boundary',()=>{
   const w=collisions()
@@ -48,6 +51,22 @@ test('only use estimated heights on the matched source footprints',()=>{
   assert.equal(heightLookup(data.buildings.reverse()).length,0)
 })
 
+test('road faces lie on one terrain triangle without cutting through slopes',()=>{
+  const {origin,step}=terrainGrid
+  const footprint=[[-9,-9],[11,-9],[11,11],[-9,11]]
+  let area=0
+  drapeOnGrid(footprint,origin,step,face=>{
+    const [x,z]=face.reduce(([x,z],[a,b])=>[x+a/face.length,z+b/face.length],[0,0])
+    const y=face.reduce((y,[a,b])=>y+groundHeight(a,b)/face.length,0)
+    assert.ok(Math.abs(y-groundHeight(x,z))<1e-5)
+    area+=Math.abs(face.reduce((sum,[x,z],i)=>{
+      const [a,b]=face[(i+1)%face.length]
+      return sum+x*b-z*a
+    },0))/2
+  })
+  assert.ok(Math.abs(area-400)<1e-6)
+})
+
 test('tram collision rotates with the car',()=>{
   const w=collisions(),vehicle=w.solid(0,0,2,18)
   vehicle.angle=Math.PI/4
@@ -72,17 +91,30 @@ test('map destinations, station passage, shops and moving tram',()=>{
   const ctx=new Proxy({getImageData:pixels,createImageData:pixels},{get:(obj,k)=>obj[k] || (()=>ctx)})
   globalThis.document={createElement:()=>({getContext:()=>ctx})}
   try {
-    const w=makeWorld(new Scene())
     const map=arrange(JSON.parse(readFileSync(new URL('../public/toyama.json',import.meta.url))))
+    const surface=makeSurface(map)
+    const w=makeWorld(new Scene(),surface.ground)
     assert.ok(map.buildings.length>5000)
     w.waterways(map)
     cityBuildings(w,map)
-    buildLandmarks(w,map.buildings)
-    buildCivic(w,map.buildings)
-    buildKansui(w,map)
-    buildStation(w)
-    buildShops(w)
-    buildCastle(w)
+    buildLandmarks(w,map.buildings,surface.buildingBases)
+    buildCivic(w,map.buildings,surface.buildingBases)
+    buildKansui(w,surface)
+    buildStation(w.onBase(surface.stationBase))
+    buildShops(w,surface.shops)
+    buildCastle(w.onBase(surface.castleBase))
+    assert.equal(stationElevation,7.4)
+    assert.ok(groundHeight(265,886)>groundHeight(-378.5,-783.5)+4)
+    assert.ok(Number.isFinite(surface.roadHeight(-25,46)))
+    assert.ok(surface.walkHeight(-457.3,-768)>surface.waterAt(-457.3,-768)+5)
+    assert.ok(surface.bridges.some(({len})=>len>40))
+    for(const [x,z] of [[-850.8,-390.85],[-852.9,385.5],[-854.57,396.1],[10.85,-437.1]]) {
+      assert.ok(surface.roadHeight(x,z)>surface.waterAt(x,z)+.18,'road deck clears water')
+      assert.equal(w.blocked(x,z,.98),false,'one car can pass across the bridge')
+    }
+    const [px,pz]=[-459,-761]
+    assert.equal(surface.onFootbridge(-457.3,-768),true)
+    assert.ok(Number.isFinite(surface.walkHeight(px,pz)))
     plaza(w)
     const tram=buildTram(w)
     buildLanduse(w,map)

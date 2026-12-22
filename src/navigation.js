@@ -3,6 +3,7 @@ import {drawing} from './world.js'
 
 import {paintLanduse} from './landuse.js'
 import {properties,shopFront} from './shops.js'
+import {groundHeight,stationElevation} from './terrain.js'
 import transit from './transit.json' with {type:'json'}
 
 export const places=[
@@ -52,6 +53,14 @@ function baseMap(map) {
   c.scale(1.5,1.5)
   c.fillStyle='#243644'
   c.fillRect(-1100,-1100,2200,2200)
+  // Readable elevation shading under the existing map, roads and landmarks.
+  for(let z=-1100;z<1100;z+=20)for(let x=-1100;x<1100;x+=20) {
+    const height=groundHeight(x+10,z+10)+stationElevation
+    const slope=groundHeight(x+20,z+20)-groundHeight(x,z)
+    const shade=Math.max(22,Math.min(53,Math.round(27+height*1.25-slope*3.5)))
+    c.fillStyle='rgb('+shade+','+(shade+16)+','+(shade+29)+')'
+    c.fillRect(x,z,20,20)
+  }
   c.lineJoin=c.lineCap='round'
   function path(p,fill,stroke,width=1) {
     c.beginPath()
@@ -119,7 +128,7 @@ export function navigation(map,player,travel,resetInput) {
   let last='',zone
   function update() {
     const {x,z,yaw}=player
-    const key=[Math.round(x*3),Math.round(z*3),Math.round(yaw*100)].join(',')
+    const key=[Math.round(x*3),Math.round(z*3),Math.round(yaw*100),player.mode,player.deck].join(',')
     if(key===last)return
     last=key
     const current=area(x,z,player.deck)
@@ -134,8 +143,9 @@ export function navigation(map,player,travel,resetInput) {
     c.fillRect(0,0,408,408)
     c.translate(204,204)
     c.rotate(yaw)
-    const scale=1.5
-    c.drawImage(image,-1650-scale*x,-1650-scale*z)
+    const scale=player.mode==='flight'?.52:player.mode==='drive'?.98:1.5
+    const size=2200*scale
+    c.drawImage(image,-size/2-scale*x,-size/2-scale*z,size,size)
     c.textBaseline='middle'
     c.textAlign='center'
     for(const [a,b,name] of [[0,-29,'駅'],...properties.map(({x},i)=>[x,134,['珈','本','H'][i]]),[302,911,'城'],[313,517,'展'],[-457,-768,'橋'],[169,-265,'塔']]) {

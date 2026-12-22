@@ -5,6 +5,8 @@ import {properties,shopFront} from './shops.js'
 import {landmarkNames} from './landmarks.js'
 import {civicNames} from './civic.js'
 import {prepareKansui} from './kansui.js'
+import {terrainGrid} from './terrain.js'
+import {drapeOnGrid} from './drape.js'
 import estimates from './heights.json' with {type:'json'}
 
 const rect=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]]
@@ -189,6 +191,11 @@ function geometry() {
     for(const v of [a,b,c,d])vertex(...v)
     idx.push(i,i+1,i+2,i+2,i+3,i)
   }
+  function roadFace(points,height) {
+    const i=pos.length/3
+    for(const [x,z] of points)vertex(x,height(x,z),z,x,-z,1)
+    for(let j=1;j+1<points.length;j++)idx.push(i,i+j,i+j+1)
+  }
   function roof(p,y,h,val,slope) {
     const {x0,z0,width,depth}=range(p)
     const v=([x,z],h,u,t,b)=>[x,h,z,(slope+.015+.97*u)/4,(.015+.97*t)/4,b*val]
@@ -212,10 +219,10 @@ function geometry() {
       idx.push(i,i+1,i+2)
     }
   }
-  function top(p,y,light=1) {
+  function top(p,height,light=1) {
     const i=pos.length/3
     const tris=T.ShapeUtils.triangulateShape(p.map(([x,z])=>new T.Vector2(x,z)),[])
-    for(const [x,z] of p)vertex(x,y,z,.001,.996,light)
+    for(const [x,z] of p)vertex(x,height(x,z),z,.001,.996,light)
     for(const [a,b,c] of tris)idx.push(i+a,i+c,i+b)
   }
   function build(w,mat,cast=false) {
@@ -231,7 +238,7 @@ function geometry() {
     w.add(mesh)
     return mesh
   }
-  return {quad,top,roof,build}
+  return {quad,top,roof,build,roadFace,hasFaces:()=>idx.length>0}
 }
 
 // Use one UV strip for each floor, wrapping horizontally on long walls.
@@ -256,16 +263,19 @@ export function cityBuildings(w,map) {
     const style=Math.floor(rnd()*8)
     const val=.79+rnd()*.31, u=Math.floor(rnd()*16)/16
     w.obstacle(p)
-    g.roof(p,height,total,val,slope)
+    const base=w.heightAt(x,z)
+    g.roof(p,base+height,base+total,val,slope)
     for(let i=0;i<p.length;i++) {
       const [ax,az]=p[i],[bx,bz]=p[(i+1)%p.length]
       const len=Math.hypot(ax-bx,az-bz)
       const u1=u+Math.max(1,Math.round(len/3.5))/16
       for(let f=0;f<floors;f++) {
-        const y0=f*height/floors,y1=(f+1)*height/floors
+        const y0=base+f*height/floors,y1=base+(f+1)*height/floors
+        const lowerA=f?y0:Math.min(base,w.heightAt(ax,az)-.16)
+        const lowerB=f?y0:Math.min(base,w.heightAt(bx,bz)-.16)
         const row=f===0 ? 8+(big||n||height>12?0:2)+style%2:style
         const v0=1-(row+.994)/16,v1=1-(row+.006)/16,L=f===0?.51*val:val
-        g.quad([ax,y0,az,u,v0,L],[ax,y1,az,u,v1,val],[bx,y1,bz,u1,v1,val],[bx,y0,bz,u1,v0,L])
+        g.quad([ax,lowerA,az,u,v0,L],[ax,y1,az,u,v1,val],[bx,y1,bz,u1,v1,val],[bx,lowerB,bz,u1,v0,L])
       }
     }
     const central=Math.abs(x)<230 && Math.abs(z)<230
@@ -309,43 +319,72 @@ export async function materials(low=false) {
   return {tiles,asphalt,sky}
 }
 
-export function paving(w,map,{tiles,asphalt}) {
+export function paving(w,map,{tiles,asphalt},terrain) {
   w.waterways(map)
-  const ground=new T.PlaneGeometry(2700,2700,84,84)
-  ground.rotateX(-Math.PI/2)
-  const uv=ground.attributes.uv
-  for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*2700,uv.getY(i)*2700)
+  const ground=terrain.terrainGeometry()
   tiles.color.setRGB(1.55,1.65,1.75)
   const surface=new T.Mesh(ground,tiles)
   surface.receiveShadow=true
   w.add(surface)
-  const pavement=geometry(),stripe=geometry(),water=geometry()
-  for(const {p} of map.water)water.top(p,.008)
+  const chunks=new Map(),water=geometry()
+  function roadChunk(x,z) {
+    const id=Math.floor(x/300)+100*Math.floor(z/300)
+    if(!chunks.has(id))chunks.set(id,{pavement:geometry(),stripe:geometry()})
+    return chunks.get(id)
+  }
+  for(const [i,{p,height}] of terrain.water.entries()) {
+    // The park's water has a dedicated reflective surface.
+    if(i!==0)water.top(p,(x,z)=>height(x,z)+.008)
+  }
   water.build(w,new T.MeshStandardMaterial({color:0x438992,roughness:.22,metalness:.28,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-.5}))
   function ribbon(g,ax,az,bx,bz,width,y,off=0,cap=0) {
     const len=Math.hypot(bx-ax,bz-az)
     if(len<.01)return
     const dx=(bx-ax)/len,dz=(bz-az)/len
-    const point=(t,r)=>{
-      const x=ax+t*dx-dz*(off+r),z=az+t*dz+dx*(off+r)
-      return [x,y,z,x,-z,1]
-    }
+    const point=(t,r)=>[ax+t*dx-dz*(off+r),az+t*dz+dx*(off+r)]
     const r=width/2
-    g.quad(point(-cap,-r),point(-cap,r),point(len+cap,r),point(len+cap,-r))
+    const height=(x,z)=>terrain.roadHeight(x,z)+y
+    // Drivable spans can curve in elevation between DEM triangles.
+    const bridge=terrain.overlapsBridge(ax,az,bx,bz,width)
+    const n=bridge?Math.max(1,Math.ceil(len/2)):1
+    for(let i=0;i<n;i++) {
+      const a=-cap+(len+2*cap)*i/n,b=-cap+(len+2*cap)*(i+1)/n
+      const quad=[point(a,-r),point(a,r),point(b,r),point(b,-r)]
+      drapeOnGrid(quad,terrainGrid.origin,terrainGrid.step,p=>g.roadFace(p,height))
+    }
   }
-  for(const {p,w:width} of map.roads) {
+  for(const {p,w:width,k} of map.roads) {
+    if(k==='footbridge')continue
     for(let i=1;i<p.length;i++) {
       const [a,b]=p[i-1],[c,d]=p[i]
-      ribbon(pavement,a,b,c,d,width,.012,0,.14*width)
+      const {pavement,stripe}=roadChunk(a,b)
+      ribbon(pavement,a,b,c,d,width,.038,0,.14*width)
       if(width>5.5) {
-        for(const side of [-1,1])ribbon(stripe,a,b,c,d,.105,.016,side*(width/2-.38))
-        if(width>8 && width<16 && (Math.abs(a)>128||Math.abs(b)>100))ribbon(stripe,a,b,c,d,.13,.016)
+        for(const side of [-1,1])ribbon(stripe,a,b,c,d,.105,.059,side*(width/2-.38))
+        if(width>8 && width<16 && (Math.abs(a)>128||Math.abs(b)>100))ribbon(stripe,a,b,c,d,.13,.059)
       }
+    }
+  }
+  const structure=w.onBase(0)
+  for(const {a,dx,dz,w:width,len} of terrain.bridges) {
+    if(len<10 || width<3)continue
+    const n=Math.ceil(len/2.6),yaw=Math.atan2(dx,dz)
+    for(let i=0;i<n;i++)for(const side of [-1,1]) {
+      const edge=(width*.5-.18)*side,t=(i+.5)/n
+      const x=a[0]+dx*t*len-dz*edge,z=a[1]+dz*t*len+dx*edge
+      const y=terrain.roadHeight(x,z)
+      const span=len/n
+      structure.box(x,y+.45,z,.09,.9,.095,0x656d6b,yaw,false)
+      structure.box(x,y+.89,z,.12,.10,span+.045,0xa3aaa8,yaw,false)
+      structure.box(x,y-.16,z,.24,.33,span+.08,0x8e9291,yaw,false)
     }
   }
   asphalt.polygonOffset=true
   asphalt.polygonOffsetFactor=0
   asphalt.polygonOffsetUnits=-.35
-  pavement.build(w,asphalt)
-  stripe.build(w,new T.MeshLambertMaterial({color:0xe2dfd3,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))
+  const paint=new T.MeshLambertMaterial({color:0xe2dfd3,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
+  for(const {pavement,stripe} of chunks.values()) {
+    pavement.build(w,asphalt)
+    if(stripe.hasFaces())stripe.build(w,paint)
+  }
 }

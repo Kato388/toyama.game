@@ -1,6 +1,6 @@
 // Audio is created by the first button press. All distances here are metres.
 export function soundscape() {
-  let ctx, mix, exterior, outside, street, wheels, motor, pitch, pan, noise
+  let ctx, mix, exterior, outside, street, wheels, motor, pitch, pan, noise, engine, rpm, breeze
   let enabled = false, lastZ, lastTime, stride = 0, foot = 1
 
   function gain(output, value = 0) {
@@ -32,7 +32,17 @@ export function soundscape() {
     city.connect(filter(gain(outside, .105), 195, .73))
     street = gain(outside)
     city.connect(filter(street, 830, .88))
+    breeze=gain(mix)
+    city.connect(filter(breeze,690,.58,'lowpass'))
     city.start()
+
+    engine=gain(mix)
+    const muffler=filter(engine,235,.54,'lowpass')
+    rpm=ctx.createOscillator()
+    rpm.type='triangle'
+    rpm.frequency.value=54
+    rpm.connect(muffler)
+    rpm.start()
 
     pan = ctx.createStereoPanner()
     pan.connect(outside)
@@ -92,7 +102,7 @@ export function soundscape() {
     }
   }
 
-  function update({x, z, yaw = 0}, elapsed, distance, indoors, tramZ, tramX) {
+  function update({x,z,yaw=0,mode,car,y:altitude}, elapsed, distance, indoors, tramZ, tramX) {
     if (!enabled || ctx.state !== 'running' || document.hidden) return
     const dt = elapsed - lastTime
     const moving = dt > 0 && dt < 1
@@ -100,7 +110,12 @@ export function soundscape() {
     const set = (param, target) => param.setTargetAtTime(target, now, .15)
     const roadZ = 103.5
     const nearRoad = 1 / (1 + Math.hypot(z - roadZ, Math.max(0, Math.abs(x) - 225)) / 22)
-    set(exterior.gain, indoors ? .42 : 1)
+    const airborne=mode==='flight'
+    const speed=Math.abs(car?.speed??0)
+    set(engine.gain,mode==='drive'?.037+Math.min(speed/18,1)*.047:0)
+    set(rpm.frequency,53+Math.min(speed/19,1)*79)
+    set(breeze.gain,airborne?.23+.06*Math.sin(elapsed*.73):0)
+    set(exterior.gain,airborne?Math.max(.09,.7-(altitude||0)/180):indoors?.42:mode==='drive'?.48:1)
     set(outside.frequency, indoors ? 650 : 4200)
     set(street.gain, nearRoad * (.086 + .021 * Math.sin(elapsed * 1.35)))
 

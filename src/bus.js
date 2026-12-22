@@ -18,7 +18,7 @@ function canopy(w,path,width) {
     const offset=curve.getTangentAt(i/count),ry=Math.atan2(offset.x,offset.z)
     for(let j=0;j<4;j++) {
       const base=vertices.length/3
-      for(const [t,y] of [profile[j],profile[(j+1)%4]])vertices.push(x+t*offset.z,y,z-t*offset.x)
+      for(const [t,y] of [profile[j],profile[(j+1)%4]])vertices.push(x+t*offset.z,y+w.heightAt(x,z),z-t*offset.x)
       if(i)indices.push(base-8,base-7,base,base,base-7,base+1)
     }
     w.box(x,3.85,z,width,.022,.025,0x81868a,ry,false)

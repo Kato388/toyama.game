@@ -455,9 +455,11 @@ function esta(w,p,m) {
   w.box(129,40.29,16,24,2.78,11,0xb6b3ae)
 }
 
-export function buildLandmarks(w,buildings) {
+export function buildLandmarks(world,buildings,bases=new Map()) {
   const m=finishes()
   for(const {p,n} of buildings) {
+    if(!landmarkNames.has(n))continue
+    const w=bases.has(n)?world.onBase(bases.get(n)):world
     if(n==='マルート')maroot(w,p,m)
     if(n==='マリエ とやま')marier(w,p,m)
     if(n==='エスタ')esta(w,p,m)

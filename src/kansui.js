@@ -30,11 +30,11 @@ export function prepareKansui(map) {
 // Project the two towers and arch onto the canal in the reflected view ray.
 // This keeps the reflected silhouette aligned as the player moves while
 // avoiding a second render of the surrounding city.
-function canal(w) {
+function canal(w, waterY, shoreY) {
   const outline=water.map(([x,z])=>new T.Vector2(x,-z))
   const geo=new T.ShapeGeometry(new T.Shape(outline))
   geo.rotateX(-Math.PI/2)
-  geo.translate(0,.024,0)
+  geo.translate(0,waterY+.024,0)
   const rng=random(208)
   const pixels=Uint8Array.from({length:256*256*4},()=>rng()*255)
   const noise=new T.DataTexture(pixels,256,256)
@@ -46,9 +46,11 @@ function canal(w) {
   material.onBeforeCompile=shader=>{
     shader.uniforms.waterTime=seconds
     shader.uniforms.ripples={value:noise}
+    shader.uniforms.waterY={value:waterY}
+    shader.uniforms.shoreY={value:shoreY}
     shader.vertexShader='varying vec2 bank;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\n bank = position.xz;')
-    shader.fragmentShader='varying vec2 bank; uniform sampler2D ripples; uniform float waterTime;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader='varying vec2 bank; uniform sampler2D ripples; uniform float waterTime; uniform float waterY; uniform float shoreY;\n'+shader.fragmentShader.replace(
       '#include <opaque_fragment>',`
       vec2 u=vec2(.8987,.4386),v=vec2(-u.y,u.x);
       vec2 surface=bank+vec2(457.3,768.);
@@ -57,12 +59,12 @@ function canal(w) {
       vec2 ripple=texture2D(ripples,uv*vec2(.013,.07)+vec2(.003,.010)*waterTime).xy-.5;
       ripple+=.65*(texture2D(ripples,uv*vec2(.036,.121)-vec2(.005,.009)*waterTime).zw-.5);
       float t=-uv.y/dot(direction,u);
-      float fresnel=1.-abs(normalize(vec3(direction,cameraPosition.y)).z);
+      float fresnel=1.-abs(normalize(vec3(direction,cameraPosition.y-waterY)).z);
       vec3 tint=vec3(.33,.59,.68);
       float glow=0.;
       if(t>0. && t<20.){
         float side=abs(uv.x+t*dot(direction,v)+ripple.x*1.3);
-        float h=t*cameraPosition.y+ripple.y*2.1;
+        float h=waterY+t*(cameraPosition.y-waterY)-shoreY+ripple.y*2.1;
         float beam=5.8*(1.-side*side/1764.);
         if(side<29. && h>beam-1.65 && h<beam+1.) tint=vec3(.028,.061,.056);
         if(abs(side-33.5)<4.7 && h<20.) {
@@ -352,10 +354,12 @@ function boat(w) {
   w.box(x,2.99,z,6.24,.12,2.39,0x394550,angle)
 }
 
-export function buildKansui(w) {
-  canal(w)
-  tenmon(w)
-  cafe(w)
-  quay(w)
-  boat(w)
+export function buildKansui(w,surface) {
+  const bank=surface?w.onBase(surface.parkBase):w
+  const water=surface?w.onBase(surface.parkWater):w
+  canal(surface?w.onBase(0):w,surface?.parkWater??0,surface?.parkBase??0)
+  tenmon(bank)
+  cafe(bank)
+  quay(bank)
+  boat(water)
 }

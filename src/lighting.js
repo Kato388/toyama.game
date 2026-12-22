@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-export function daylight(renderer,scene,sky,lightMountains,low,glow) {
+export function daylight(renderer,scene,sky,lightMountains,low,glow,groundAt=()=>0) {
   scene.fog=new T.FogExp2(0xc4d5de,.0048)
   sky.mapping=T.UVMapping
   const dome=new T.Mesh(new T.SphereGeometry(1660,64,32),new T.MeshBasicMaterial({map:sky,side:T.BackSide,fog:false,depthWrite:false}))
@@ -63,9 +63,10 @@ export function daylight(renderer,scene,sky,lightMountains,low,glow) {
   }
   function update(camera) {
     const {x,y,z}=camera.position
-    const targetY=y>60?55:0
+    const floor=groundAt(x,z)
+    const targetY=floor+(y-floor>60 && y-floor<100?55:0)
     dome.position.copy(camera.position)
-    if(sun.target.position.y!==targetY || (sun.target.position.x-x)**2+(sun.target.position.z-z)**2>48*48) {
+    if(Math.abs(sun.target.position.y-targetY)>18 || (sun.target.position.x-x)**2+(sun.target.position.z-z)**2>48*48) {
       sun.target.position.set(x,targetY,z)
       sun.position.copy(sun.target.position).add(offset)
       renderer.shadowMap.needsUpdate=true

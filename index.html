@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-  <title>TOYAMA | 富山駅周辺を歩く</title>
+  <title>TOYAMA | 富山3D散策</title>
   <meta name="theme-color" content="#132936">
   <link rel="icon" href="./mount.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./src/hud.css">
@@ -24,7 +24,7 @@
   <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
   <symbol id="camera" viewBox="0 0 24 24"><path d="m7 6 2-3h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></symbol>
 </svg>
-<canvas id="view" aria-label="富山市の3D風景"></canvas>
+<canvas id="view" tabindex="-1" aria-label="富山市の3D風景"></canvas>
 <div id="hud">
   <header><div class="logo"><img src="./mount.svg" alt=""><div><b>TOYAMA</b><small>CITY WALK</small></div></div></header>
   <nav aria-label="環境設定">
@@ -35,6 +35,20 @@
     <div id="times" hidden></div>
   </nav>
   <div id="reticle"></div>
+  <section id="travel-controls" aria-label="移動モード">
+    <div id="modes" role="group" aria-label="移動モードを選択">
+      <button type="button" data-mode="walk" aria-pressed="true"><kbd>1</kbd>徒歩</button>
+      <button type="button" data-mode="drive" aria-pressed="false"><kbd>2</kbd>車</button>
+      <button type="button" data-mode="flight" aria-pressed="false"><kbd>3</kbd>飛行</button>
+    </div>
+    <div id="motion-value">標高 7.4 m</div>
+    <div id="mode-hint"></div>
+  </section>
+  <div id="mode-actions" hidden aria-label="運転・飛行のタッチ操作">
+    <button type="button" data-hold="brake" hidden>ブレーキ</button>
+    <button type="button" data-hold="up" hidden>上昇</button>
+    <button type="button" data-hold="down" hidden>下降</button>
+  </div>
   <button id="radar" aria-label="周辺マップを開く"><canvas id="compass" width="408" height="408"></canvas></button>
   <div id="where"><div><svg><use href="#pin"/></svg><span id="area">富山駅 南口</span></div><small id="roman">TOYAMA STATION SOUTH</small></div>
   <div id="tips">
@@ -55,7 +69,7 @@
       <h1>周辺マップ</h1>
       <div id="zones"><button>駅周辺</button><button>市街・名所</button></div>
       <div id="list"></div>
-      <small>店舗や内装、建物の高さには創作・推定を含みます。<br>国土地理院ベクトルタイル提供実験を加工<br>GHSL © European Union, 2023</small>
+      <small>店舗や内装、建物の高さには創作・推定を含みます。<br>国土地理院 数値標高モデル・ベクトルタイルを加工<br>GHSL © European Union, 2023</small>
     </div>
     <div id="chart"><canvas id="plan"></canvas><div id="points"></div><button id="scale"></button>
       <a href="https://www.openstreetmap.org/copyright/ja" target="_blank" rel="noopener">© OpenStreetMap contributors</a>

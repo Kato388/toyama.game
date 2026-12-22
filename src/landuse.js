@@ -61,19 +61,35 @@ function ground(w) {
     const xyz=[], uv=[], colors=[], indices=[]
     const rgb=new T.Color()
     function point(x,z,y=.011) {
-      xyz.push(x,y,z)
+      xyz.push(x,w.heightAt(x,z)+y,z)
       uv.push(x/4,z/4)
       colors.push(rgb.r,rgb.g,rgb.b)
+    }
+    function drape(a,b,c) {
+      // Subdivide park and parking polygons before projecting onto the DEM.
+      const len=(p,q)=>(p.x-q.x)**2+(p.y-q.y)**2
+      const ab=len(a,b),bc=len(b,c),ca=len(c,a)
+      const length=Math.max(ab,bc,ca)
+      if(length>8**2) {
+        if(bc>ab && bc>=ca)return drape(b,c,a)
+        if(ca>ab && ca>bc)return drape(c,a,b)
+        const m={x:(a.x+b.x)/2,y:(a.y+b.y)/2}
+        drape(a,m,c)
+        drape(m,b,c)
+        return
+      }
+      const i=xyz.length/3
+      for(const p of [a,b,c])point(p.x,p.y,.033)
+      indices.push(i,i+2,i+1)
     }
     for(const [key,color] of layers) {
       if(!keys.includes(key))continue
       rgb.set(color)
       for(const rings of land[key]) {
-        const base=xyz.length/3
         const [outer,...holes]=rings.map(ring=>ring.map(([x,z])=>new T.Vector2(x,z)))
         const faces=T.ShapeUtils.triangulateShape(outer,holes)
-        for(const ring of [outer,...holes])for(const v of ring)point(v.x,v.y)
-        for(const [i,j,k] of faces)indices.push(base+i,base+k,base+j)
+        const vertices=[outer,...holes].flat()
+        for(const [i,j,k] of faces)drape(vertices[i],vertices[j],vertices[k])
       }
     }
     if(style==='asphalt') {
@@ -83,7 +99,7 @@ function ground(w) {
         function stripe(u,v,width,depth) {
           const i=xyz.length/3
           for(const t of [v-depth/2,v+depth/2])for(const b of [u-width/2,u+width/2])
-            point(x+b*c+t*s,z-b*s+t*c,.019)
+            point(x+b*c+t*s,z-b*s+t*c,.058)
           indices.push(i,i+2,i+1,i+2,i+3,i+1)
         }
         for(let i=0;i<=n;i++)stripe((i-n/2)*2.5,0,.10,4.86)
@@ -157,7 +173,7 @@ function trees(w,model,rnd) {
     if(w.blocked(x,z,.95))continue
     const h=.82+rnd()*.56, r=.72+rnd()*.59
     const matrix=new T.Matrix4().makeRotationY(rnd()*2*Math.PI)
-      .scale(new T.Vector3(r,h,r)).setPosition(x,0,z)
+      .scale(new T.Vector3(r,h,r)).setPosition(x,w.heightAt(x,z),z)
     for(const part of parts)part(x,z,matrix)
     w.shade(x,z,4*r,4*r,.22)
     w.shade(x,z,1.3*r,1.3*r,.5)
@@ -183,7 +199,7 @@ function parking(w,model,rnd) {
       const outline=[pt(half,l),pt(half,-l),pt(-half,-l),pt(-half,l)]
       if(w.blocked(a,b) || outline.some(p=>w.blocked(...p)))continue
       w.obstacle(outline)
-      const pose=new T.Matrix4().makeRotationY(ry).setPosition(a,.011,b)
+      const pose=new T.Matrix4().makeRotationY(ry).setPosition(a,w.heightAt(a,b)+.037,b)
       body.draw(a,b,pose)
       for(const axle of axles)for(const side of [-1,1]) {
         const offset=new T.Matrix4().makeScale(radius,radius,radius)

@@ -307,10 +307,11 @@ function middleHall(w,p,volume){
   w.label('オーバード・ホール  中ホール',-92,6.03,-268.12,17,1.25,{rotationY:.02})
 }
 
-export function buildCivic(w,buildings){
+export function buildCivic(world,buildings,bases=new Map()){
   const material=cladding()
   for(const {n,p} of buildings){
     if(!civicNames.has(n))continue
+    const w=bases.has(n)?world.onBase(bases.get(n)):world
     const {volume,finish}=shell(w,material)
     w.obstacle(p)
     if(n===hall)cityHall(w,p,volume)

@@ -122,7 +122,7 @@ const outfits = [
 ]
 const skinTones = [0xe3aa84,0xeab894,0xd49a77,0xe4b594,0xdba37f]
 
-function people(batch, shadow) {
+function people(batch, shadow, groundAt) {
   const n = commuters.length
   const ball = batch(new THREE.SphereGeometry(.5, 9, 6), 27*n)
   const box = batch(new THREE.BoxGeometry(), 27*n)
@@ -154,6 +154,7 @@ function people(batch, shadow) {
       const longHair = style === 1 || style === 3 || style === 4
       const backpack = style === 2 || style === 4
       walk[i](t, root, size)
+      root.elements[13] = groundAt(root.elements[12],root.elements[14])
       const stride = .63
       const cycle = (t*speed/(2*stride*size) + .27*i) % 1
       const p = PI*2*cycle
@@ -498,7 +499,7 @@ function bus() {
 
 // A sixty-second traffic loop synchronizes with the two-minute tram.
 // Reserve seconds 11–17 for the tram to pass the station intersection.
-function traffic(batch, shadow) {
+function traffic(batch, shadow, roadHeight) {
   const mat = trafficPaint()
   const models = [
     car(0xf8f6ef,true), car(0x293443), car(0x8a9c8d,false,true),
@@ -532,7 +533,7 @@ function traffic(batch, shadow) {
       const x = direction ? THREE.MathUtils.euclideanModulo(dist+225,450)-225 : 11.7
       const z = direction ? lane(points,x) : 40.6
       const yaw = direction ? Math.atan2(direction*6,direction*(lane(points,x+3)-lane(points,x-3))) : -.09
-      chassis.makeRotationY(yaw).setPosition(x,.012,z)
+      chassis.makeRotationY(yaw).setPosition(x,roadHeight(x,z)+.043,z)
       vehicles[style](chassis,null)
       for (const axle of axles) {
         for (const s of both) {
@@ -546,13 +547,13 @@ function traffic(batch, shadow) {
   }
 }
 
-export function buildLife(world) {
+export function buildLife(world,surface) {
   const group=new THREE.Group()
   world.add(group)
   const {batch,flush}=batches(group)
   const shadow=shadowBatch(batch)
-  const walkers=people(batch,shadow)
-  const cars=traffic(batch,shadow)
+  const walkers=people(batch,shadow,surface.ground)
+  const cars=traffic(batch,shadow,surface.roadHeight)
   function update(elapsedSeconds,nearby=true) {
     group.visible=nearby
     if(!nearby)return

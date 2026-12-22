@@ -296,7 +296,7 @@ function chalkboard() {
   })
 }
 
-export function buildShops(w) {
+export function buildShops(world,bases=[]) {
   let seed=501
   const random=()=> (seed=seed*16807%2147483647)/2147483647
   const warm = new THREE.MeshBasicMaterial({color:0xffedbd})
@@ -315,6 +315,7 @@ export function buildShops(w) {
   const brass=0xc19352, oak=0xa06a42, walnut=0x5d3725, black=0x2d2926
 
   properties.forEach((p,k)=>{
+    const w=bases[k]===undefined ? world : world.onBase(bases[k])
     const {x:origin,width,h,frame,wall,floors}=p
     const half=width/2, back=17.5, hotel=k===2, cafe=k===0
     const lampPoints=[]
